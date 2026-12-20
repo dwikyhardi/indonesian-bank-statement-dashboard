@@ -10,7 +10,11 @@ administrator and by whoever hosts it. On your own computer it is not.
 ## How it fits together
 
 The app listens on `127.0.0.1:4870` of the server only. Tailscale Serve, on the same server, accepts
-HTTPS from devices in your tailnet and passes it on. No port is opened to the internet.
+HTTPS on port 4870 from devices in your tailnet and passes it on. No port is opened to the internet.
+
+The app gets a port of its own, because other apps on the server may already use the normal HTTPS
+port, 443. Never leave out `--https=4870` in the commands below: without it, Tailscale Serve replaces
+the app that is at the main address now.
 
 Never use `tailscale funnel` for this app. Funnel publishes it to everyone.
 
@@ -64,10 +68,10 @@ into the data folder.
 ## 4. Start the service
 
 Use the server's full name in your tailnet, as `tailscale status --peers=false --json` shows it
-under `DNSName`, without the dot at the end.
+under `DNSName`, without the dot at the end. Keep `:4870` after it.
 
 ```sh
-echo 'MONEY_PUBLIC_HOST=<name>.<tailnet>.ts.net' | sudo tee /etc/money-dashboard.env
+echo 'MONEY_PUBLIC_HOST=<name>.<tailnet>.ts.net:4870' | sudo tee /etc/money-dashboard.env
 sudo install -m 644 deploy/money-dashboard.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now money-dashboard
@@ -78,16 +82,23 @@ systemd-analyze security money-dashboard
 
 ## 5. Open it to your own devices
 
+Look at what is there first. If port 4870 is already in the list, stop and choose another port for
+`--https` here, in `MONEY_PUBLIC_HOST` and under Removal.
+
 ```sh
-sudo tailscale serve --bg 4870
-tailscale serve status    # must say "tailnet only"
+tailscale serve status    # keep this output to compare
+sudo tailscale serve --bg --https=4870 http://127.0.0.1:4870
+tailscale serve status    # the old entries are unchanged, and :4870 is new and says "tailnet only"
 ```
 
 The first time, Tailscale may ask you to turn on HTTPS certificates. That writes the server's name in
 a public certificate log, so do not use a telling name. Limit who can reach the server in your
 tailnet's access rules if other people use the tailnet.
 
-Open `https://<name>.<tailnet>.ts.net`. From a device outside the tailnet it must not open.
+Open `https://<name>.<tailnet>.ts.net:4870`. From a device outside the tailnet it must not open.
+
+Browsers share cookies between all ports of one server name. The other apps at this name therefore
+receive this app's sign-in cookie, so only run apps there that you trust.
 
 ## 6. Your data
 
@@ -123,7 +134,7 @@ contain your data too.
 `journalctl -u money-dashboard` shows start-up messages and the kind of any error, without statement
 content.
 
-- "Unknown host." (error 421): `MONEY_PUBLIC_HOST` is not exactly the name in the address bar.
+- "Unknown host." (error 421): `MONEY_PUBLIC_HOST` is not exactly the name and port in the address bar.
 - The service stops at once with `SIGSYS` or `EPERM`: the system call filter is too strict for this
   Node version. Remove the `SystemCallFilter` lines and report it.
 - Reading a large scan ends in an error and the journal shows "oom-kill": raise `MemoryHigh` and `MemoryMax`.
@@ -132,8 +143,10 @@ content.
 
 ## Removal
 
+Turn off port 4870 only. `tailscale serve reset` or `--https=443 off` would also take down other apps.
+
 ```sh
-sudo tailscale serve --https=443 off
+sudo tailscale serve --https=4870 off
 sudo systemctl disable --now money-dashboard
 sudo rm /etc/systemd/system/money-dashboard.service /etc/money-dashboard.env
 sudo rm -r /opt/money-dashboard ~/money-dashboard

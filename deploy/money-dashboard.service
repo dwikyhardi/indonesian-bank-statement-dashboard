@@ -7,7 +7,7 @@ After=network.target
 User=money
 Group=money
 WorkingDirectory=/opt/money-dashboard
-# MONEY_PUBLIC_HOST=<name>.<tailnet>.ts.net
+# MONEY_PUBLIC_HOST=<name>.<tailnet>.ts.net:4870
 EnvironmentFile=/etc/money-dashboard.env
 Environment=NODE_ENV=production
 Environment=MONEY_DATA_DIR=/var/lib/money-dashboard
