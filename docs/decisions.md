@@ -1,0 +1,82 @@
+# Decisions
+
+What was chosen, and why. Newest choices replace older lines; there is no history here.
+
+## Data and privacy
+
+- **Data lives in `~/.money-dashboard`, not in the project.** No git command, editor search or copied
+  project folder can then take it along.
+- **The database is not encrypted by the app.** A key on the same disk would add little. Disk
+  encryption protects the files when the computer is off, and file permissions do so between users.
+- **Demo and real data are two files.** Every address names the one it uses, so no query can mix
+  them. The demo accepts only its own sample files, because demo data gets thrown away.
+- **Uploaded files stay in memory**: at most three, for 30 minutes. File names are not stored, since
+  banks put account numbers in them. A hash of the content tells whether a file was seen before.
+- **Sessions are kept in memory.** A restart signs everyone out, and there is no session file to
+  steal. Nobody can set the first password through a proxy, only on the computer itself.
+- **PDF files are read in a separate process, one at a time, that ends afterwards.** A broken or
+  hostile PDF cannot take the app down. It was a worker thread at first, but a thread shares its
+  memory with the app: after one scan the app kept about 460 MB. A process gives everything back.
+
+## Money
+
+- **Rupiah only, in whole sen.** Adding fractions goes wrong by small amounts, and a second currency
+  would need exchange rates, which means outside requests.
+- **An import is proven by its balances**: opening balance + rows = closing balance, plus each printed
+  running balance. Rows that could not be read are listed.
+- **Duplicates are counted, not only compared.** If a statement holds two equal purchases on one day
+  and one is already stored, one is added. Rows that may be the same but differ in text are shown for
+  the user to decide.
+- **Scans have stricter rules.** Text recognition misreads digits, so a scan is saved only when the
+  opening and closing balance are known and everything agrees. The app marks doubtful rows but never
+  corrects a digit by itself: more than one change can make the sum fit. Dates and names are outside
+  that check, so the user is asked to look at them.
+- **A PDF with some text pages is not sent through text recognition when those pages already
+  reconcile.** The picture is then only a cover page or an advertisement.
+
+## Flow of money
+
+- **Transfers are either applied or suggested.** With strong evidence a pair is left out of income
+  and spending at once and can be undone. Strong means the same amount, close dates, and the same
+  name on both sides, or a card payment or top-up that says so on both sides, also with a fee of at
+  most Rp10.000. With weaker evidence it is only suggested and still counted until the user confirms
+  it, so a wrong guess cannot hide real spending. Shared words in a note are not a name.
+- **A card payment or wallet top-up never counts, even while a pair with it is only suggested.**
+  Refusing such a pair puts the other side back into the totals, not the payment itself.
+- **What the user said about a transfer stays when the other side is removed.** The side that is left
+  keeps the answer, and the two join again when the statement comes back.
+- **A transfer whose other side is not imported has its own place in the chart.** Wallet top-ups and
+  card payments go to "E-wallets not imported" and "Cards not imported". They are not spending, and
+  what was bought with them is unknown. When that statement is imported later, the two sides join.
+- **Refunds reduce spending at the same merchant, category and account in the same period.** What is
+  left over appears as "Refunds" on the income side, so no bar is ever negative. This needs refund
+  wording, or a card, when the merchant has no category yet. Other money in and money out without a
+  category stay apart, because they are not known to belong together.
+- **The chart always balances.** Money that came from, or stayed in, an account has its own link, so
+  what enters each account equals what leaves it.
+- **Periods, subscriptions and the forecast count from the latest statement, not from today.**
+  Statements arrive weeks later. Counting from today would show an empty month and call every
+  subscription ended.
+- **The forecast plans what is regular and averages the rest, and counts nothing twice.** Each card has
+  its own payment, from its last three months; cards that are not imported are taken together. A
+  subscription belongs to the account of its latest charge, so one paid by card arrives through the
+  card payment. Everything else that left the cash accounts in the last 90 days is day-to-day spending:
+  wallet top-ups, money to own accounts that are not counted, and card payments without a steady pace.
+- **One merchant can have several subscriptions**, told apart by amount. The user's mark "Not recurring"
+  counts for the whole merchant.
+- **An instalment plan is followed by its number and month, not by its amount**, because the first
+  payment often differs. A plan that is overdue in the account's own statements is dropped.
+- **Interest rates and minimum payments are typed by the user.** The importers do not read them, and
+  the debt plans are not shown until they are there.
+
+## Technique
+
+- **Node 26, its built-in SQLite and plain `node:http`; React and Vite for the pages.** Few packages
+  means few updates and little that can leak. It has to fit a small ARM64 server.
+- **Rules for merchants and categories are written in code**, from general knowledge of Indonesian
+  merchants. They are fast, the same every time, and need no AI. The user's corrections win, and
+  follow a merchant when new rules give it another key. A word with two meanings, such as "dana"
+  (a wallet, and the word for money) or "fee", needs more wording around it before a rule uses it.
+- **Chart colours are the reference palette of the dataviz guide**, checked for contrast and colour
+  blindness on the light (`#ffffff`) and dark (`#191919`) background. Names and amounts are always
+  written next to a colour.

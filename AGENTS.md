@@ -1,0 +1,68 @@
+# Rules for anyone changing this project, person or AI agent
+
+This app holds one person's real bank data. These rules stand for every task, also when a task does
+not repeat them.
+
+## Privacy
+
+- `/RekKoran/` holds real statements. It is ignored by git: never commit it, never remove its line
+  from `.gitignore`, and never move or copy its files elsewhere. Do not read it unless the user asked
+  for work on the importers.
+- Real names, account numbers, balances, transactions and file names (some contain account numbers)
+  never appear in code, tests, fixtures, docs, logs, screenshots, commits or chat messages.
+- Fixtures are invented. They may match the layout of a statement, never its content.
+- Do not open the user's data folder (`~/.money-dashboard`). Develop with demo mode or with
+  `MONEY_DATA_DIR` set to a temporary folder.
+- Nothing from a statement goes to another service or AI provider. The app itself makes no outside
+  requests: no CDN, web font, analytics, update check or AI call.
+- Never log request content, statement text or passwords, and never store a PDF password. An
+  unexpected error logs its kind and place only.
+- The server listens on `127.0.0.1` only and refuses unknown Host and Origin headers. Every data
+  route needs a session. Keep it that way.
+- Do not commit, push, publish or deploy unless the user asks for it.
+
+## Money
+
+- Amounts are whole numbers of sen (1/100 rupiah). Never use fractions for money.
+- Negative is money leaving the account, positive is money coming in. On a card, a purchase is
+  negative and a payment to the card is positive.
+- A row that cannot be read is shown to the user. It is never dropped silently or read as zero.
+- Opening balance + rows = closing balance is the proof of an import. Never change an amount to make
+  it fit, and never guess a digit.
+- A transfer between own accounts, a wallet top-up or a card payment is not income or spending.
+- Refunds reduce the spending they belong to.
+- Importing a statement twice adds nothing. Two equal purchases on one day are both kept.
+- Totals are calculated on the server, in `server/logic/` and `server/api.ts`. Pages show them and do
+  not add up money on their own.
+- The user's corrections always win over rules, also after the rules change.
+
+## Commands
+
+| Command | Use |
+| --- | --- |
+| `npm start` | Build and run on port 4870 |
+| `npm test` | Types and all tests. Run it before you call a change done |
+| `npm run check:real` | Reads `/RekKoran/` through the importers. It prints counts only; keep it that way. Only with the user's permission |
+| `node scripts/load-real.ts` | Saves those same files into the data folder, and prints counts only. Only when the user asks for it |
+
+## Where things are
+
+| Path | Content |
+| --- | --- |
+| `shared/` | Money, dates, categories, and the types of API replies |
+| `server/main.ts`, `http.ts`, `auth.ts`, `paths.ts` | Start-up, request checks and headers, sign-in, data folder |
+| `server/api.ts`, `db.ts` | Data routes with their input checks, and the database |
+| `server/import/` | Reading files: `pdf`, `ocr`, `csv`, then `formats` (known banks) or `guess`, `statement` (rows and balance check), `commit` (duplicates, saving) |
+| `server/logic/` | Merchants, transfers, flow, balances, recurring payments, debts, forecast |
+| `server/demo.ts`, `demo-files.ts` | Made-up data and made-up sample files |
+| `web/src/` | The pages, in React. Charts are drawn here as SVG |
+| `tests/` | `node --test`. `server.ts` starts a real server in a temporary folder |
+| `docs/decisions.md` | Why things are the way they are. Add a line when you change one |
+
+## Code
+
+- Node runs the TypeScript directly: imports end in `.ts`, and there are no enums or parameter
+  properties.
+- Use what Node and the browser offer before adding a dependency. The app should stay under 150 MB
+  of memory when idle.
+- After changing the rules in `server/logic/merchants.ts`, raise `RULES_VERSION`.

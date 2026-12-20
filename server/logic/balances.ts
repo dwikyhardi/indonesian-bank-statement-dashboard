@@ -1,0 +1,84 @@
+import { addDays, addMonths, monthEnd, type ISODate } from '../../shared/dates.ts';
+import type { Account } from '../../shared/api.ts';
+import { all, type Db } from '../db.ts';
+
+interface Known { date: ISODate; balance: number }
+
+/** Balances we know for certain: what statements printed and what the user typed. */
+function knownBalances(db: Db): Map<number, Known[]> {
+  const rows = all<{ account_id: number; date: string; balance: number }>(db,
+    `SELECT account_id, period_end AS date, closing AS balance, 1 AS rank FROM imports WHERE closing IS NOT NULL AND period_end IS NOT NULL
+     UNION ALL SELECT account_id, date(period_start, '-1 day'), opening, 0 FROM imports WHERE opening IS NOT NULL AND period_start IS NOT NULL
+     UNION ALL SELECT account_id, date, balance, 2 FROM balances ORDER BY account_id, date, rank`);
+  const out = new Map<number, Known[]>();
+  for (const r of rows) {
+    const list = out.get(r.account_id) ?? [];
+    if (list.at(-1)?.date === r.date) list.pop();
+    list.push({ date: r.date, balance: r.balance });
+    out.set(r.account_id, list);
+  }
+  return out;
+}
+
+export interface BalanceAt { balance: number; carriedBack: boolean }
+
+/** Balance of each account at the end of `dates`, from the nearest known balance before it. */
+export function balancesAt(db: Db, dates: ISODate[]): Map<number, (BalanceAt | null)[]> {
+  const known = knownBalances(db);
+  const out = new Map<number, (BalanceAt | null)[]>();
+  const move = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND date > ? AND date <= ?');
+  for (const { id } of all<{ id: number }>(db, 'SELECT id FROM accounts')) {
+    const list = known.get(id) ?? [];
+    out.set(id, dates.map((d) => {
+      const before = list.findLast((k) => k.date <= d);
+      if (before) return { balance: before.balance + (move.get(id, before.date, d) as { s: number }).s, carriedBack: false };
+      return list[0] ? { balance: list[0].balance, carriedBack: true } : null;
+    }));
+  }
+  return out;
+}
+
+export function listAccounts(db: Db): Account[] {
+  const far = '2099-12-31';
+  const now = balancesAt(db, [far]);
+  const known = knownBalances(db);
+  return all<Omit<Account, 'balance' | 'balanceDate'>>(db,
+    `SELECT a.id, a.name, a.institution, a.type, a.last4, (SELECT MAX(date) FROM transactions WHERE account_id = a.id) AS lastTransaction,
+       (SELECT COUNT(*) FROM transactions WHERE account_id = a.id) AS transactions, (SELECT COUNT(*) FROM imports WHERE account_id = a.id) AS statements
+     FROM accounts a ORDER BY CASE a.type WHEN 'bank' THEN 0 WHEN 'savings' THEN 1 WHEN 'ewallet' THEN 2 WHEN 'cash' THEN 3 WHEN 'credit' THEN 4 WHEN 'loan' THEN 5 ELSE 6 END, a.name`)
+    .map((a) => {
+      const stated = known.get(a.id)?.at(-1)?.date ?? null;
+      const balanceDate = stated && a.lastTransaction && a.lastTransaction > stated ? a.lastTransaction : stated;
+      return { ...a, balance: now.get(a.id)?.[0]?.balance ?? null, balanceDate };
+    });
+}
+
+export interface NetWorth {
+  months: { date: ISODate; assets: number; debts: number; net: number }[];
+  carriedBack: string[];
+  unknown: string[];
+}
+
+export function netWorth(db: Db, until: ISODate, count = 12): NetWorth {
+  const accounts = listAccounts(db);
+  const first = [...knownBalances(db).values()].map((l) => l[0]!.date).sort()[0];
+  let dates = Array.from({ length: count }, (_, i) => monthEnd(addMonths(`${until.slice(0, 7)}-01`, i - count + 1)));
+  if (first) dates = dates.filter((d) => d >= first);
+  const at = balancesAt(db, dates);
+  const months = dates.map((date, i) => {
+    let assets = 0, debts = 0;
+    for (const a of accounts) {
+      const b = at.get(a.id)?.[i]?.balance ?? 0;
+      if (b >= 0) assets += b;
+      else debts += b;
+    }
+    return { date, assets, debts, net: assets + debts };
+  });
+  return {
+    months,
+    carriedBack: accounts.filter((a) => at.get(a.id)?.some((b) => b?.carriedBack)).map((a) => a.name),
+    unknown: accounts.filter((a) => a.balance === null).map((a) => a.name),
+  };
+}
+
+export const dayBefore = (d: ISODate) => addDays(d, -1);

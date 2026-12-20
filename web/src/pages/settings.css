@@ -1,0 +1,27 @@
+/* Nested, because a page's styles stay loaded after leaving it. */
+.settings-page {
+  display: contents;
+
+  .accounts li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 18px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .accounts li:first-child { border-top: 0; padding-top: 0; }
+  .accounts li > div { display: grid; min-width: 0; }
+  .accounts b { font-weight: 550; }
+  .accounts small { color: var(--ink-2); }
+  .accounts .amount { text-align: right; }
+  .accounts .row { gap: 0; flex-wrap: nowrap; }
+  .edit { display: grid; gap: 14px; }
+  .data { display: grid; gap: 14px; }
+  .data ol { margin: 0; padding-left: 22px; display: grid; gap: 5px; }
+  .data > p, .data li { max-width: 75ch; }
+  .downloads { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 16px; align-items: center; }
+  .downloads .btn { color: var(--ink); text-decoration: none; justify-content: center; }
+  .downloads p { color: var(--ink-2); font-size: 14px; }
+  .bullets { list-style: disc; padding-left: 22px; }
+  .danger-zone .row { justify-content: space-between; }
+  @media (max-width: 820px) {
+    .accounts li { grid-template-columns: minmax(0, 1fr) auto; }
+    .accounts .row { grid-column: 1 / -1; margin-left: -9px; }
+    .downloads { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .downloads p { margin-bottom: 10px; }
+  }
+}

@@ -1,0 +1,61 @@
+# Not installed anywhere yet. See docs/deploy.md.
+[Unit]
+Description=Money dashboard
+After=network.target
+
+[Service]
+User=money
+Group=money
+WorkingDirectory=/opt/money-dashboard
+# MONEY_PUBLIC_HOST=<name>.<tailnet>.ts.net
+EnvironmentFile=/etc/money-dashboard.env
+Environment=NODE_ENV=production
+Environment=MONEY_DATA_DIR=/var/lib/money-dashboard
+ExecStart=/usr/local/bin/node server/main.ts
+Restart=on-failure
+RestartSec=5
+
+StateDirectory=money-dashboard
+StateDirectoryMode=0700
+UMask=0077
+
+# Text statements need far less. Reading a scan, with Tesseract, took up to about 810 MB on a Mac.
+MemoryHigh=900M
+MemoryMax=1200M
+# If a hostile file makes a helper program hit the limit, only that program is stopped.
+OOMPolicy=continue
+TasksMax=64
+
+# Only this computer can talk to the app, and the app only to this computer.
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+# No MemoryDenyWriteExecute: Node compiles JavaScript while it runs and would not start.
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

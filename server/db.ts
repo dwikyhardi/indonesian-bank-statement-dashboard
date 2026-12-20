@@ -1,0 +1,164 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { CATEGORIES } from '../shared/categories.ts';
+import { identify, RULES_VERSION } from './logic/merchants.ts';
+import { matchTransfers } from './logic/transfers.ts';
+
+export type Db = DatabaseSync;
+export const APP_ID = 0x4d4e4459;
+
+const SCHEMA = `
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, position INTEGER NOT NULL) STRICT;
+CREATE TABLE accounts (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  institution TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL CHECK (type IN ('bank','savings','ewallet','cash','credit','loan','investment','asset')),
+  last4 TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+) STRICT;
+CREATE TABLE imports (
+  id INTEGER PRIMARY KEY,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  layout TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  file_hash TEXT NOT NULL,
+  period_start TEXT, period_end TEXT,
+  opening INTEGER, closing INTEGER, movement INTEGER NOT NULL, difference INTEGER,
+  status TEXT NOT NULL CHECK (status IN ('ok','mismatch','unknown')),
+  balances_checked INTEGER NOT NULL, balances_broken INTEGER NOT NULL,
+  rows_total INTEGER NOT NULL, rows_new INTEGER NOT NULL, rows_known INTEGER NOT NULL, rows_left_out INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+) STRICT;
+CREATE TABLE merchants (key TEXT PRIMARY KEY, name TEXT, category_id TEXT REFERENCES categories(id)) STRICT;
+CREATE TABLE transactions (
+  id INTEGER PRIMARY KEY,
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  date TEXT NOT NULL, time TEXT,
+  description TEXT NOT NULL,
+  canonical TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK (amount <> 0),
+  balance INTEGER,
+  merchant_key TEXT NOT NULL, merchant TEXT NOT NULL,
+  auto_category TEXT REFERENCES categories(id),
+  own_category TEXT REFERENCES categories(id),
+  hint TEXT, instalment_no INTEGER, instalment_of INTEGER,
+  note TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE INDEX tx_identity ON transactions (account_id, date, amount);
+CREATE INDEX tx_date ON transactions (date);
+CREATE INDEX tx_merchant ON transactions (merchant_key);
+-- Which statements showed which transaction. Undoing one import keeps what another also contains.
+CREATE TABLE import_rows (
+  import_id INTEGER NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
+  transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  PRIMARY KEY (import_id, transaction_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX import_rows_tx ON import_rows (transaction_id);
+-- One leg may be missing: the other account is simply not imported.
+CREATE TABLE transfers (
+  id INTEGER PRIMARY KEY,
+  out_id INTEGER REFERENCES transactions(id) ON DELETE CASCADE,
+  in_id INTEGER REFERENCES transactions(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('auto','confirmed','suggested','rejected')),
+  kind TEXT NOT NULL CHECK (kind IN ('own','card','wallet')),
+  reason TEXT NOT NULL,
+  CHECK (out_id IS NOT NULL OR in_id IS NOT NULL)
+) STRICT;
+CREATE UNIQUE INDEX transfer_out ON transfers (out_id) WHERE status IN ('auto','confirmed');
+CREATE UNIQUE INDEX transfer_in ON transfers (in_id) WHERE status IN ('auto','confirmed');
+CREATE INDEX transfer_out_all ON transfers (out_id);
+CREATE INDEX transfer_in_all ON transfers (in_id);
+CREATE TABLE balances (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  date TEXT NOT NULL, balance INTEGER NOT NULL,
+  PRIMARY KEY (account_id, date)
+) STRICT;
+CREATE TABLE budgets (category_id TEXT PRIMARY KEY REFERENCES categories(id), monthly INTEGER NOT NULL CHECK (monthly > 0)) STRICT;
+CREATE TABLE recurring_marks (merchant_key TEXT NOT NULL, direction TEXT NOT NULL, verdict TEXT NOT NULL, PRIMARY KEY (merchant_key, direction)) STRICT;
+CREATE TABLE planned (id INTEGER PRIMARY KEY, name TEXT NOT NULL, amount INTEGER NOT NULL, cadence TEXT NOT NULL, next_date TEXT NOT NULL) STRICT;
+CREATE TABLE debt_terms (
+  account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  rate_bp INTEGER NOT NULL, rate_period TEXT NOT NULL, min_bp INTEGER NOT NULL, min_amount INTEGER NOT NULL
+) STRICT;
+CREATE TABLE mappings (id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, signature TEXT NOT NULL, config TEXT NOT NULL) STRICT;
+-- The one place that decides a transaction's category: this transaction, then this merchant, then the rules.
+CREATE VIEW ledger AS
+  SELECT t.id, t.account_id, t.date, t.time, t.description, t.amount, t.balance, t.merchant_key, t.hint, t.note,
+         t.instalment_no, t.instalment_of,
+         COALESCE(m.name, t.merchant) AS merchant,
+         COALESCE(t.own_category, m.category_id, t.auto_category) AS category,
+         CASE WHEN t.own_category IS NOT NULL THEN 'once' WHEN m.category_id IS NOT NULL THEN 'remembered'
+              WHEN t.auto_category IS NOT NULL THEN 'rule' ELSE 'none' END AS category_source
+  FROM transactions t LEFT JOIN merchants m ON m.key = t.merchant_key;
+PRAGMA user_version = 1;
+`;
+
+export function openDb(file: string): Db {
+  if (file !== ':memory:') {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    // Created here so it is owner-only from its first byte; the -wal and -shm files copy its mode.
+    fs.closeSync(fs.openSync(file, 'a', 0o600));
+    fs.chmodSync(file, 0o600);
+  }
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -4000; PRAGMA trusted_schema = OFF;');
+  const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+  if (version === 0) {
+    tx(db, () => {
+      db.exec(SCHEMA);
+      const add = db.prepare('INSERT INTO categories (id, name, kind, position) VALUES (?, ?, ?, ?)');
+      CATEGORIES.forEach((c, i) => add.run(c.id, c.name, c.kind, i));
+    });
+    db.exec(`PRAGMA application_id = ${APP_ID}`);
+  } else if (version !== 1) {
+    db.close();
+    throw new Error('This database was written by a newer version of the app.');
+  }
+  if (getSetting(db, 'rules') !== String(RULES_VERSION)) reidentify(db);
+  return db;
+}
+
+/** Applies changed rules to stored transactions. Corrections follow a merchant to its new key. */
+function reidentify(db: Db) {
+  tx(db, () => {
+    const set = db.prepare('UPDATE transactions SET merchant_key = ?, merchant = ?, auto_category = ?, hint = ?, instalment_no = ?, instalment_of = ? WHERE id = ?');
+    const moved = new Map<string, { from: string; to: string; n: number }>();
+    for (const r of all<{ id: number; date: string; description: string; amount: number; merchant_key: string; type: string }>(db, 'SELECT t.id, t.date, t.description, t.amount, t.merchant_key, a.type FROM transactions t JOIN accounts a ON a.id = t.account_id')) {
+      const i = identify(r.description, r.amount, r.type === 'credit', r.date);
+      if (i.key !== r.merchant_key) {
+        const k = `${r.merchant_key}\n${i.key}`;
+        moved.set(k, { from: r.merchant_key, to: i.key, n: (moved.get(k)?.n ?? 0) + 1 });
+      }
+      set.run(i.key, i.name, i.category, i.hint, i.instalment?.no ?? null, i.instalment?.of ?? null, r.id);
+    }
+    // When several names become one, the one used most gives its correction; one already there stays.
+    for (const { from, to } of [...moved.values()].sort((a, b) => b.n - a.n)) {
+      run(db, `INSERT INTO merchants SELECT ?, name, category_id FROM merchants WHERE key = ?
+               ON CONFLICT (key) DO UPDATE SET name = COALESCE(merchants.name, excluded.name), category_id = COALESCE(merchants.category_id, excluded.category_id)`, to, from);
+      run(db, 'INSERT OR IGNORE INTO recurring_marks SELECT ?, direction, verdict FROM recurring_marks WHERE merchant_key = ?', to, from);
+    }
+    setSetting(db, 'rules', String(RULES_VERSION));
+    matchTransfers(db);
+  });
+}
+
+export function tx<T>(db: Db, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+export const all = <T>(db: Db, sql: string, ...args: SQLInputValue[]) => db.prepare(sql).all(...args) as T[];
+export const get = <T>(db: Db, sql: string, ...args: SQLInputValue[]) => db.prepare(sql).get(...args) as T | undefined;
+export const run = (db: Db, sql: string, ...args: SQLInputValue[]) => db.prepare(sql).run(...args);
+export const getSetting = (db: Db, key: string) => get<{ value: string }>(db, 'SELECT value FROM settings WHERE key = ?', key)?.value;
+export const setSetting = (db: Db, key: string, value: string) => run(db, 'INSERT INTO settings VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value);
