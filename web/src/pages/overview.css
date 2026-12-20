@@ -7,21 +7,26 @@
 .sum span { white-space: nowrap; }
 
 .review { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 10px; }
-.review a { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none; min-width: 0; }
+.review a { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-m); color: inherit; text-decoration: none; min-width: 0; }
 .review a:hover { background: var(--surface); border-color: var(--line-strong); }
 .review .icon { color: var(--ink-2); }
 .review span { display: grid; flex: 1; min-width: 0; line-height: 1.35; }
 .review b { font-weight: 550; font-size: 14px; }
 .review small { color: var(--ink-2); }
 
-.flow-controls select { min-height: 36px; }
 .footnote { color: var(--ink-2); font-size: 13px; margin-top: 12px; }
-.text-link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; font: inherit; }
 
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink-2); margin-bottom: 10px; }
 .legend li { display: flex; align-items: center; gap: 6px; }
 .legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
 .legend i.todo { background: none; border: 1.4px dashed var(--c); }
+
+/* In a side panel, so it has to fit a narrow one. */
+.flow-table :is(td, th) { padding-inline: 6px; }
+.flow-table th.num { white-space: normal; vertical-align: bottom; }
+.flow-table td :is(b, small) { overflow-wrap: anywhere; }
+.flow-table td b { font-weight: 550; }
+.flow-table td small { display: block; color: var(--ink-2); }
 
 .diagram, .months { position: relative; }
 .diagram svg, .months svg { display: block; touch-action: pan-y; }
@@ -41,7 +46,7 @@
 .focus .s-node:not(.lit) { opacity: 0.35; }
 .s-node:focus-visible .bar, .s-link:focus-visible .flow { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.chart-tip { position: absolute; z-index: 5; pointer-events: none; display: grid; gap: 1px; width: max-content; max-width: min(280px, 80vw); padding: 9px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 16%); font-size: 13px; line-height: 1.4; }
+.chart-tip { position: absolute; z-index: 5; pointer-events: none; display: grid; gap: 1px; width: max-content; max-width: min(280px, 80vw); padding: 9px 12px; border-radius: var(--radius-m); background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgb(0 0 0 / 16%); font-size: 13px; line-height: 1.4; }
 .chart-tip > b { font-size: 16px; }
 .chart-tip span { color: var(--ink-2); }
 .chart-tip span b { color: var(--ink); font-weight: 600; }
@@ -63,9 +68,8 @@
   .summary { grid-template-columns: minmax(0, 1fr); }
   .summary .stats { grid-template-columns: 1fr 1fr; gap: 12px 16px; }
   .summary .stats .stat > b { font-size: 18px; }
-  .text-link { padding: 8px 12px; margin: -8px -12px; }
-  .flow-table td, .flow-table th { padding-inline: 6px; }
+  .flow-table tr > :last-child { padding-right: 12px; } /* room for the larger finger target of a text button */
   .flow-controls { width: 100%; }
-  .flow-controls select { flex: 1 1 40%; min-width: 0; }
-  .flow-controls button { flex: 1; justify-content: center; }
+  .flow-controls > .control { flex: 1 1 40%; }
+  .flow-controls > .btn { flex: 1; justify-content: center; }
 }

@@ -77,6 +77,17 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   merchants. They are fast, the same every time, and need no AI. The user's corrections win, and
   follow a merchant when new rules give it another key. A word with two meanings, such as "dana"
   (a wallet, and the word for money) or "fee", needs more wording around it before a rule uses it.
+- **`@napi-rs/canvas` is a dependency of its own**, because scans cannot be read without it. `pdfjs-dist`
+  only brings it along as an optional package.
+- **Buttons, boxes, toggles and folds come from `web/src/controls.tsx`.** A control does not take its
+  size or font from the text around it: there is one height (36 px, 40 px on a phone), a smaller one for
+  actions inside a row, and three corner sizes, all as tokens in `styles.css`. Rp and % stand inside the
+  box. Check boxes and radio buttons stay the browser's own, so they work in every browser and contrast mode.
+- **A list is always the last thing on its page, tab or panel, and loads while it is read.** What sits
+  below a list is easily missed. So a page with several lists has tabs, forms and tables behind charts
+  open in a dialog or side panel, and explanations are behind "How this works". Transactions and the side
+  panel of the diagram come from the server 100 at a time, because they grow every month. The other lists
+  are small enough to read at once and are put on screen 40 at a time.
 - **Chart colours are the reference palette of the dataviz guide**, checked for contrast and colour
   blindness on the light (`#ffffff`) and dark (`#191919`) background. Names and amounts are always
   written next to a colour.

@@ -56,6 +56,8 @@ not repeat them.
 | `server/logic/` | Merchants, transfers, flow, balances, recurring payments, debts, forecast |
 | `server/demo.ts`, `demo-files.ts` | Made-up data and made-up sample files |
 | `web/src/` | The pages, in React. Charts are drawn here as SVG |
+| `web/src/ui.tsx`, `list.tsx` | Page parts: heads, tabs, cards, dialogs, filters; and the loading of long lists |
+| `web/src/controls.tsx` | Every button, box, toggle and fold. Pages use these, not raw `<input>`, `<select>` or `<button>` |
 | `tests/` | `node --test`. `server.ts` starts a real server in a temporary folder |
 | `docs/decisions.md` | Why things are the way they are. Add a line when you change one |
 
@@ -63,6 +65,12 @@ not repeat them.
 
 - Node runs the TypeScript directly: imports end in `.ts`, and there are no enums or parameter
   properties.
+- A list is the last thing on its page, tab, card or panel, also when it is short. What belongs to it
+  goes above it or into a dialog. A page with more than one list uses `Tabs`, or `Views` inside a tab.
+  The numbers behind a chart open with `AsTable`. Explanations go in `help` of `PageHead`.
+- Lists load while they are read: `useRows` for pages from the server, `useShown` for rows that are
+  already loaded, then `ListEnd` after the list and `Count` above it. Only lists that stay short by
+  nature (categories, months, accounts, debts) go without.
 - Use what Node and the browser offer before adding a dependency. The app should stay under 150 MB
   of memory when idle.
 - After changing the rules in `server/logic/merchants.ts`, raise `RULES_VERSION`.

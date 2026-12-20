@@ -4,6 +4,8 @@ import type { Flow, FlowLink, FlowNode, NodeKind } from '../../shared/api.ts';
 import { formatIDR, formatShort } from '../../shared/money.ts';
 import { Tip, useWidth, type TipAt } from './charts.tsx';
 import { EDGE, place, readable, stages, wholeFlow, type DraftLink, type DraftNode, type PlacedLink, type PlacedNode } from './sankey-layout.ts';
+import { Button } from './controls.tsx';
+import { Count, ListEnd, useShown } from './list.tsx';
 
 /** Colour says what something is, never how large it is. */
 export const ROLE: Record<NodeKind, { color: string; label: string }> = {
@@ -170,24 +172,28 @@ export function SankeyTable({ flow, onPick }: { flow: Flow; onPick: (p: Pick) =>
   const node = new Map(flow.nodes.map((n) => [n.id, n]));
   const total = totalOf(flow);
   const rank = (l: FlowLink) => LAYERS.indexOf(node.get(l.source)!.layer) * 10 + LAYERS.indexOf(node.get(l.target)!.layer);
-  const rows = [...flow.links].sort((a, b) => rank(a) - rank(b) || b.value - a.value);
+  const { rows, end } = useShown([...flow.links].sort((a, b) => rank(a) - rank(b) || b.value - a.value));
   return (
-    <div className="scroll flow-table">
-      <table>
-        <caption>Every flow in the diagram. Shares are of all money that came in, {formatIDR(total)}.</caption>
-        <thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col" className="num">Amount</th><th scope="col" className="num">Share</th><th scope="col" className="num">Transactions</th></tr></thead>
-        <tbody>
-          {rows.map((l) => {
-            const a = node.get(l.source)!, b = node.get(l.target)!;
-            return (
-              <tr key={`${a.id}>${b.id}`}>
-                <td>{a.name}</td><td>{b.name}</td><td className="num">{formatIDR(l.value)}</td><td className="num">{shareOf(l.value, total)}</td>
-                <td className="num">{l.count ? <button className="text-link" aria-label={`Open ${l.count} transaction${l.count === 1 ? '' : 's'} from ${a.name} to ${b.name}`} onClick={() => onPick({ key: `${a.id}>${b.id}`, title: `${a.name} to ${b.name}`, value: l.value, kind: b.kind, isLink: true })}>{l.count}</button> : <span className="muted">calculated</span>}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <Count shown={rows.length} total={flow.links.length} one="flow" />
+      <div className="scroll flow-table">
+        <table>
+          <caption>Every flow in the diagram. Shares are of all money that came in, {formatIDR(total)}.</caption>
+          <thead><tr><th scope="col">From and to</th><th scope="col" className="num">Amount and share</th><th scope="col" className="num">Transactions</th></tr></thead>
+          <tbody>
+            {rows.map((l) => {
+              const a = node.get(l.source)!, b = node.get(l.target)!;
+              return (
+                <tr key={`${a.id}>${b.id}`}>
+                  <td><b>{a.name}</b><small>to {b.name}</small></td><td className="num">{formatIDR(l.value)}<small>{shareOf(l.value, total)}</small></td>
+                  <td className="num">{l.count ? <Button kind="text" aria-label={`Open ${l.count} transaction${l.count === 1 ? '' : 's'} from ${a.name} to ${b.name}`} onClick={() => onPick({ key: `${a.id}>${b.id}`, title: `${a.name} to ${b.name}`, value: l.value, kind: b.kind, isLink: true })}>{l.count}</Button> : <span className="muted">calculated</span>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <ListEnd {...end} />
+    </>
   );
 }

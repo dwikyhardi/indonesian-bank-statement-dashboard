@@ -64,7 +64,7 @@ const PAGES: { id: string; name: string; icon: IconName; view: () => ReactNode; 
 ];
 
 /** "#/transactions?tab=needs" → ["transactions", params] */
-function useRoute(): [string, URLSearchParams] {
+export function useRoute(): [string, URLSearchParams] {
   const [hash, set] = useState(location.hash);
   useEffect(() => {
     const on = () => (set(location.hash), window.scrollTo(0, 0));
@@ -157,7 +157,7 @@ function Shell({ signedOut }: { signedOut: () => void }) {
         <div className="demo-bar" role="status">
           <b>Demo data</b>
           <span>Everything here is made up.</span>
-          <button onClick={() => setMode('real')}>Use my own data</button>
+          <Button small onClick={() => setMode('real')}>Use my own data</Button>
         </div>
       )}
       <div className="shell">

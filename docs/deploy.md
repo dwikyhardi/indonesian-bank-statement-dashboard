@@ -139,7 +139,8 @@ content.
   Node version. Remove the `SystemCallFilter` lines and report it.
 - Reading a large scan ends in an error and the journal shows "oom-kill": raise `MemoryHigh` and `MemoryMax`.
 - Scans say they could not be read although Tesseract is installed: pictures of pages are drawn by
-  `@napi-rs/canvas`, an optional part of `pdfjs-dist`. Install without `--omit=optional`.
+  `@napi-rs/canvas`. The part of it that fits the processor is an optional package, so install without
+  `--omit=optional`.
 
 ## Removal
 

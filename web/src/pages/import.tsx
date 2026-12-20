@@ -4,10 +4,11 @@ import type { Mapping, Reconciliation, SkippedLine } from '../../../server/impor
 import { formatDate, isISO, todayJakarta } from '../../../shared/dates.ts';
 import { formatIDR, parseInput } from '../../../shared/money.ts';
 import { ApiError, request } from '../api.ts';
-import { useApp, useDb } from '../app.tsx';
+import { go, useApp, useDb } from '../app.tsx';
 import { ColumnEditor, CsvColumns, type PageView } from '../columns.tsx';
+import { Count, ListEnd, useShown, type End } from '../list.tsx';
 import { ACCOUNT_TYPES, columnsOf, complete, rolesOf, type Role } from '../roles.ts';
-import { Button, Card, Dialog, Empty, Field, Icon, Money, Notice, PageHead, Spinner, Stale, Stat } from '../ui.tsx';
+import { Button, Card, Check, Choice, Dialog, Empty, Field, Icon, Input, LinkButton, Money, MoneyInput, Notice, PageHead, Select, Spinner, Stale, Stat, Tabs, Views } from '../ui.tsx';
 import './import.css';
 
 type Sample = 'csv' | 'pdf' | 'locked';
@@ -43,11 +44,18 @@ export default function Import() {
 }
 
 function Pages() {
-  const { mode } = useApp();
+  const { mode, state, toast } = useApp();
   const [queue, setQueue] = useState<Source[]>([]);
   const [total, setTotal] = useState(0);
   const [saved, setSaved] = useState<Saved[]>([]);
   const imports = useDb<Imports>('imports');
+  useEffect(() => {
+    // A file dropped beside the box would otherwise open in the browser and leave the app.
+    const stop = (e: Event) => e.preventDefault();
+    window.addEventListener('dragover', stop);
+    window.addEventListener('drop', stop);
+    return () => (window.removeEventListener('dragover', stop), window.removeEventListener('drop', stop));
+  }, []);
   const choose = (list: Source[]) => {
     if (!list.length) return;
     setQueue(list);
@@ -55,18 +63,38 @@ function Pages() {
     setSaved([]);
   };
   const next = (s?: Saved) => {
-    if (s) setSaved((x) => [...x, s]);
+    if (s) {
+      setSaved((x) => [...x, s]);
+      toast('Statement saved.');
+    }
     setQueue((q) => q.slice(1));
     window.scrollTo(0, 0);
   };
   if (queue[0]) return <Session key={total - queue.length} source={queue[0]} at={total - queue.length + 1} total={total} layouts={imports.data?.mappings ?? []} onNext={next} onStop={() => setQueue([])} />;
   return (
     <>
-      <PageHead title="Import" sub="Read a statement, check it, then save it. Files are read on this computer and nothing is sent anywhere." />
-      {saved.length > 0 && <Finished list={saved} />}
-      {mode === 'demo' ? <Samples onChoose={choose} /> : <DropZone onChoose={choose} />}
-      {imports.error && <Notice tone="bad">{imports.error}</Notice>}
-      {imports.data ? <><History data={imports.data} /><CanRead data={imports.data} /></> : !imports.error && <Spinner />}
+      <PageHead title="Import" sub="Read a statement, check it, then save it. Files are read on this computer and nothing is sent anywhere." help={
+        <>
+          <h3>What can be read</h3>
+          <p>Supported files are CSV and PDFs with text. For a bank that is not built in you say once which column is which, and the app can remember it.</p>
+          <p>Scanned PDFs need Tesseract on this computer. What is read from a picture is never certain, so you always check those rows before saving.</p>
+          {imports.data && <><h3>Built in, checked against real statements</h3><ul>{imports.data.builtIn.map((b) => <li key={b}>{b}</li>)}</ul></>}
+        </>
+      } />
+      <Tabs label="Import" tabs={[{ id: 'files', name: 'Add files' }, { id: 'history', name: 'History', count: imports.data?.imports.length }, { id: 'layouts', name: 'Saved layouts', count: imports.data?.mappings.length }]}>
+        {(tab) => tab === 'files' ? (
+          <>
+            {state.mismatches > 0 && <Notice tone="bad" action={<Button onClick={() => go('import?tab=history')}>Show</Button>}>{state.mismatches === 1 ? 'One imported statement does' : `${state.mismatches} imported statements do`} not add up.</Notice>}
+            {mode === 'demo' ? <Samples onChoose={choose} /> : <DropZone onChoose={choose} />}
+            {saved.length > 0 && <Finished list={saved} />}
+          </>
+        ) : (
+          <>
+            {imports.error && <Notice tone="bad">{imports.error}</Notice>}
+            {imports.data ? (tab === 'history' ? <History data={imports.data} /> : <Layouts list={imports.data.mappings} />) : !imports.error && <Spinner />}
+          </>
+        )}
+      </Tabs>
     </>
   );
 }
@@ -76,13 +104,6 @@ function Pages() {
 function DropZone({ onChoose }: { onChoose: (s: Source[]) => void }) {
   const [over, setOver] = useState(false);
   const take = (files: FileList | null) => onChoose([...(files ?? [])].map((file) => ({ name: file.name, file })));
-  useEffect(() => {
-    // A file dropped beside the box would otherwise open in the browser and leave the app.
-    const stop = (e: Event) => e.preventDefault();
-    window.addEventListener('dragover', stop);
-    window.addEventListener('drop', stop);
-    return () => (window.removeEventListener('dragover', stop), window.removeEventListener('drop', stop));
-  }, []);
   const drag = (on: boolean) => (e: DragEvent) => (e.preventDefault(), setOver(on));
   return (
     <label className={over ? 'drop over' : 'drop'} onDragOver={drag(true)} onDragLeave={drag(false)} onDrop={(e) => (drag(false)(e), take(e.dataTransfer.files))}>
@@ -99,25 +120,27 @@ function Samples({ onChoose }: { onChoose: (s: Source[]) => void }) {
   const { setMode } = useApp();
   return (
     <Card title="Try an import with a made-up statement" sub="Demo data gets thrown away, so it never takes a real statement.">
-      <div className="samples">{SAMPLES.map(([sample, name, text]) => <button key={sample} type="button" onClick={() => onChoose([{ name, sample }])}><Icon name={sample === 'locked' ? 'lock' : 'import'} /><b>{name}</b><small>{text}</small></button>)}</div>
       <div className="row"><span className="muted">Ready for your own statements?</span><Button onClick={() => setMode('real')}>Use my own data</Button></div>
+      <div className="samples">{SAMPLES.map(([sample, name, text]) => <button key={sample} type="button" onClick={() => onChoose([{ name, sample }])}><Icon name={sample === 'locked' ? 'lock' : 'import'} /><b>{name}</b><small>{text}</small></button>)}</div>
     </Card>
   );
 }
 
 function Finished({ list }: { list: Saved[] }) {
+  const { rows, end } = useShown(list);
   return (
-    <Card title={list.length === 1 ? 'Statement saved' : `${list.length} statements saved`}>
+    <Card title={list.length === 1 ? 'Statement saved' : `${list.length} statements saved`} sub={rows.length < list.length && <Count shown={rows.length} total={list.length} one="statement" />}>
       <ul className="lines">
-        {list.map((s) => (
+        {rows.map((s) => (
           <li key={s.importId}>
             <span><b>{s.name}</b><small>{many(s.added, 'new transaction')}, {s.known} already stored{s.leftOut ? `, ${s.leftOut} left out` : ''}</small></span>
             {s.scanned && <span className="tag warn">Read from a scan</span>}
             <Verdict status={s.status} />
-            <a href={`#/transactions?import=${s.importId}`}>See transactions</a>
+            <LinkButton kind="link" small href={`#/transactions?import=${s.importId}`}>See transactions</LinkButton>
           </li>
         ))}
       </ul>
+      <ListEnd {...end} />
     </Card>
   );
 }
@@ -129,21 +152,25 @@ const Verdict = ({ status, difference }: { status: string; difference?: number |
 
 // ---- what was imported before ------------------------------------------------------------------
 
-function History({ data }: { data: Imports }) {
-  const { state, send, toast } = useApp();
-  const [all, setAll] = useState(false);
-  const [undo, setUndo] = useState<ImportRow | null>(null);
-  const [drop, setDrop] = useState<Imports['mappings'][number] | null>(null);
+/** Runs the change a dialog asks about, and closes the dialog once it went through. */
+function useAct() {
   const [busy, setBusy] = useState(false);
-  const wrong = data.imports.filter((i) => i.status === 'mismatch');
-  const shown = all ? data.imports : data.imports.filter((x, i) => i < 10 || x.status === 'mismatch');
   const act = (what: Promise<unknown>, close: () => void) => {
     setBusy(true);
     what.then(close, () => {}).finally(() => setBusy(false));
   };
+  return { busy, act };
+}
+
+function History({ data }: { data: Imports }) {
+  const { state, send, toast } = useApp();
+  const [undo, setUndo] = useState<ImportRow | null>(null);
+  const { busy, act } = useAct();
+  const wrong = data.imports.filter((i) => i.status === 'mismatch');
+  const { rows, end } = useShown([...wrong, ...data.imports.filter((i) => i.status !== 'mismatch')]);
   return (
     <>
-      <Card title="Imported statements" sub={data.imports.length ? `${many(data.imports.length, 'statement')}, newest period first` : undefined}>
+      <Card title="Imported statements" className="stacked" sub={data.imports.length ? (wrong.length ? 'Those that do not add up first, then newest period first' : 'Newest period first') : undefined}>
         {wrong.length > 0 && <Notice tone="bad">{wrong.length === 1 ? 'One statement does' : `${wrong.length} statements do`} not add up. Totals that include {wrong.length === 1 ? 'it' : 'them'} may be wrong. Undo the import and read the file again, or compare it with the bank.</Notice>}
         {data.gaps.map((g) => (
           <Notice key={`${g.accountId}${g.after}`} tone="warn">
@@ -151,34 +178,49 @@ function History({ data }: { data: Imports }) {
           </Notice>
         ))}
         {!data.imports.length ? <Empty>Nothing imported yet.</Empty> : (
-          <table className="history stack">
-            <thead><tr><th>Account</th><th>Period</th><th>Transactions</th><th>Balance check</th><th><span className="sr">Actions</span></th></tr></thead>
-            <tbody>
-              {shown.map((i) => (
-                <tr key={i.id}>
-                  <td><b>{i.account}</b><small>{i.label}{i.kind === 'scan' && <span className="tag warn">Read from a scan</span>}</small></td>
-                  <td>{period(i.period_start, i.period_end)}<small>Imported {savedOn(i.created_at)}</small></td>
-                  <td>{i.rows_new} new<small>{i.rows_known} already stored{i.rows_left_out ? `, ${i.rows_left_out} left out` : ''}</small></td>
-                  <td><Verdict status={i.status} difference={i.difference} />{i.balances_broken > 0 && <small>{i.balances_broken} of {i.balances_checked} running balances do not follow</small>}</td>
-                  <td className="acts"><a href={`#/transactions?import=${i.id}`}>Transactions</a><Button kind="ghost" onClick={() => setUndo(i)}>Undo</Button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div>
+            <Count shown={rows.length} total={data.imports.length} one="statement" />
+            <table className="history stack">
+              <thead><tr><th>Account</th><th>Period</th><th>Transactions</th><th>Balance check</th><th><span className="sr">Actions</span></th></tr></thead>
+              <tbody>
+                {rows.map((i) => (
+                  <tr key={i.id}>
+                    <td><b>{i.account}</b><small>{i.label}{i.kind === 'scan' && <span className="tag warn">Read from a scan</span>}</small></td>
+                    <td>{period(i.period_start, i.period_end)}<small>Imported {savedOn(i.created_at)}</small></td>
+                    <td>{i.rows_new} new<small>{i.rows_known} already stored{i.rows_left_out ? `, ${i.rows_left_out} left out` : ''}</small></td>
+                    <td><Verdict status={i.status} difference={i.difference} />{i.balances_broken > 0 && <small>{i.balances_broken} of {i.balances_checked} running balances do not follow</small>}</td>
+                    <td className="acts"><LinkButton kind="link" small href={`#/transactions?import=${i.id}`}>Transactions</LinkButton><Button kind="ghost" small onClick={() => setUndo(i)}>Undo</Button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <ListEnd {...end} />
+          </div>
         )}
-        {shown.length < data.imports.length && <Button onClick={() => setAll(true)}>Show all {data.imports.length}</Button>}
       </Card>
-      {data.mappings.length > 0 && (
-        <Card title="Your saved layouts" sub="Files with the same headings are read this way.">
-          <ul className="lines">{data.mappings.map((m) => <li key={m.id}><span><b>{m.name}</b><small>{m.kind.toUpperCase()}</small></span><Button kind="ghost" icon="trash" onClick={() => setDrop(m)}>Delete</Button></li>)}</ul>
-        </Card>
-      )}
       {undo && (
         <Dialog title="Undo this import?" sub={`${undo.account}, ${period(undo.period_start, undo.period_end)}`} onClose={() => setUndo(null)}>
           <p>Transactions that only this statement brought in are removed, with the categories and notes you gave them. Transactions that another statement also holds stay. You can import the file again later.</p>
           <div className="row end"><Button onClick={() => setUndo(null)}>Keep it</Button><Button kind="danger" busy={busy} onClick={() => act(send<{ removed: number }>('imports/undo', { id: undo.id }).then((r) => toast(`Import undone. ${many(r.removed, 'transaction')} removed.`)), () => setUndo(null))}>Undo import</Button></div>
         </Dialog>
       )}
+    </>
+  );
+}
+
+function Layouts({ list }: { list: Imports['mappings'] }) {
+  const { send } = useApp();
+  const [drop, setDrop] = useState<Imports['mappings'][number] | null>(null);
+  const { busy, act } = useAct();
+  const { rows, end } = useShown(list);
+  return (
+    <>
+      <Card title="Your saved layouts" sub="Files with the same headings are read this way.">
+        {list.length > 0 && <Count shown={rows.length} total={list.length} one="layout" />}
+        {list.length ? <ul className="lines">{rows.map((m) => <li key={m.id}><span><b>{m.name}</b><small>{m.kind.toUpperCase()}</small></span><Button kind="ghost" small icon="trash" onClick={() => setDrop(m)}>Delete</Button></li>)}</ul>
+          : <Empty>No saved layouts yet. A layout is saved with a statement from a bank that is not built in, when you give it a name under “Remember this layout as”.</Empty>}
+        <ListEnd {...end} />
+      </Card>
       {drop && (
         <Dialog title={`Delete the layout “${drop.name}”?`} onClose={() => setDrop(null)}>
           <p>Nothing you imported changes. The next file like this goes through the column step again.</p>
@@ -188,19 +230,6 @@ function History({ data }: { data: Imports }) {
     </>
   );
 }
-
-const CanRead = ({ data }: { data: Imports }) => (
-  <Card title="What can be read">
-    <div className="grid-2 can-read">
-      <div><h3>Built in, checked against real statements</h3><ul>{data.builtIn.map((b) => <li key={b}><Icon name="check" size={15} /> {b}</li>)}</ul></div>
-      <div>
-        <h3>Everything else</h3>
-        <p>Supported files are CSV and PDFs with text. For any other bank you say once which column is which, and the app can remember it.</p>
-        <p>Scanned PDFs need Tesseract on this computer. What is read from a picture is never certain, so you always check those rows before saving.</p>
-      </div>
-    </div>
-  </Card>
-);
 
 // ---- one file ----------------------------------------------------------------------------------
 
@@ -215,6 +244,7 @@ function Session({ source, at, total, layouts, onNext, onStop }: { source: Sourc
   const { path } = useApp();
   const [file, setFile] = useState<Opened | null>(null);
   const [problem, setProblem] = useState<ApiError | null>(null);
+  const [report, setReport] = useState(false);
   const live = useRef<{ gone: boolean; id: string | null }>({ gone: false, id: null });
   const close = (id: string | null) => void (id && request(path('import/close'), { id }).catch(() => {}));
   const open = async (password?: string) => {
@@ -249,11 +279,11 @@ function Session({ source, at, total, layouts, onNext, onStop }: { source: Sourc
   );
   return (
     <>
-      <PageHead title={file ? 'Check this statement' : 'Import'} sub={<>{source.name}{total > 1 && <> · file {at} of {total}</>}</>} />
+      <PageHead title={file ? 'Check this statement' : 'Import'} sub={<>{source.name}{total > 1 && <> · file {at} of {total}</>}</>}>{file && <Button kind="ghost" onClick={() => setReport(true)}>Describe this file’s layout</Button>}</PageHead>
       {!file && !problem && <Card><Spinner /><p className="muted">A scanned statement can take a minute.</p></Card>}
       {locked && (
         <Card title="This PDF is locked" sub="The password is used once to open the file. It is not stored.">
-          <form className="password" autoComplete="off" onSubmit={(e) => {
+          <form className="form password" autoComplete="off" onSubmit={(e) => {
             e.preventDefault();
             const input = e.currentTarget.elements.namedItem('password') as HTMLInputElement;
             const password = input.value;
@@ -261,13 +291,14 @@ function Session({ source, at, total, layouts, onNext, onStop }: { source: Sourc
             void open(password);
           }}>
             {problem.code === 'wrong-password' && <Notice tone="bad">That password does not open this file. Try again.</Notice>}
-            <Field label="PDF password" hint={source.sample ? 'For this sample: contoh' : 'Banks often use a birth date or part of an account number.'}><input name="password" type="password" autoComplete="off" required autoFocus /></Field>
+            <Field label="PDF password" hint={source.sample ? 'For this sample: contoh' : 'Banks often use a birth date or part of an account number.'}><Input name="password" type="password" autoComplete="off" required autoFocus /></Field>
             <div className="row"><Button kind="primary" type="submit" icon="lock">Open</Button>{leave}</div>
           </form>
         </Card>
       )}
       {problem && !locked && <Card><Notice tone="bad">{problem.message}</Notice><div className="row after">{problem.status === 410 && <Button kind="primary" onClick={() => void open()}>Open it again</Button>}{leave}</div></Card>}
       {file && <Review key={file.id} file={file} name={source.name} more={total > at} layout={layouts.find((l) => l.id === file.savedId)?.name ?? ''} leave={leave} onSaved={onNext} onExpired={setProblemAndClose} />}
+      {file && report && <Report id={file.id} onClose={() => setReport(false)} />}
     </>
   );
   function setProblemAndClose(e: ApiError) {
@@ -278,6 +309,7 @@ function Session({ source, at, total, layouts, onNext, onStop }: { source: Sourc
 
 // ---- checking and saving -----------------------------------------------------------------------
 
+type View = 'rows' | 'possible' | 'skipped' | 'columns';
 interface EditRow { key: number; date: string; description: string; out: boolean; amount: string; balance: string }
 let nextKey = 1_000_000; // rows that came from the file use their position
 const plain = (sen: number) => formatIDR(sen, { symbol: false });
@@ -302,9 +334,9 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
   const [busy, setBusy] = useState(false);
   const [got, setGot] = useState<{ key: string; data: Preview } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [all, setAll] = useState(file.scanned);
-  const [jump, setJump] = useState<number | null>(null);
-  const [report, setReport] = useState(false);
+  // Every row of a scan has to be compared, so it starts there. Otherwise duplicates come first, as they need a decision; without any, the first preview moves on to the rows.
+  const [view, setView] = useState<View>(file.scanned ? 'rows' : file.source === 'guess' ? 'columns' : 'possible');
+  const [jump, setJump] = useState<string | null>(null);
 
   const type = account === 'new' ? fresh.type : state.accounts.find((a) => a.id === account)?.type;
   const owed = type === 'credit' || type === 'loan';
@@ -326,7 +358,13 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
     const mine = ++turn.current;
     const timer = setTimeout(() => {
       request<Preview>(path('import/preview'), body).then(
-        (data) => mine === turn.current && (setGot({ key, data }), setError(null)),
+        (data) => {
+          if (mine !== turn.current) return;
+          setGot({ key, data });
+          setError(null);
+          // A view whose list is gone gives way to the rows, and does not come back by itself.
+          setView((v) => ((v === 'possible' && !data.rows.some((r) => r.status === 'possible')) || (v === 'skipped' && !data.skipped.length) ? 'rows' : v));
+        },
         (e: ApiError) => mine === turn.current && (e.status === 410 ? onExpired(e) : setError(e.message)),
       );
     }, got ? 300 : 0);
@@ -334,17 +372,20 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
   }, [key, unfinished]);
   // The balance check counts again after every change, so an earlier "save anyway" no longer holds.
   useEffect(() => setAccept(false), [key]);
+  // A click that jumps also opens the view and the batch, in the same render, so the target is here by now.
   useEffect(() => {
     if (jump === null) return;
-    const row = document.getElementById(`row-${jump}`);
-    if (!row) return;
-    row.scrollIntoView({ block: 'center' });
-    (row.querySelector<HTMLElement>('input') ?? row).focus({ preventScroll: true });
     setJump(null);
-  }, [jump, all, edited]);
+    const to = document.getElementById(jump);
+    if (!to) return;
+    to.scrollIntoView({ block: jump === 'views' ? 'start' : 'center' });
+    (to.querySelector<HTMLElement>('[aria-pressed="true"], input') ?? to).focus({ preventScroll: true });
+  }, [jump]);
 
   const data = got?.data;
   const fromFile = useMemo(() => data?.rows.map(toEdit) ?? [], [data]);
+  const list = edited ?? fromFile; // only a scan is ever edited, so for other files this is data.rows, one to one
+  const shown = useShown(list);
   if (!data) return error ? <Card><Notice tone="bad">{error}</Notice><div className="row after">{leave}</div></Card> : <Card><Spinner /></Card>;
   const current = got.key === key && unfinished < 0 && !error;
   const rows = usable ? data.rows : [];
@@ -353,24 +394,30 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
   // Rows of one page share a name, so run the same check with positions to find the exact row.
   const first = rec.brokenAt.length && usable ? Number(reconcile(rows.map((r, i) => ({ ...r, src: String(i) })), rec.opening, rec.closing).brokenAt[0]?.split(',')[0] ?? -1) : -1;
   const possible = rows.filter((r) => r.status === 'possible');
+  const unsure = rows.filter((r) => r.unsure);
   const undecided = possible.filter((r) => !choices[about(r)]).length;
   const adds = (r: PreviewRow) => (choices[about(r)] ?? (r.status === 'new' ? 'add' : 'skip')) === 'add';
   const added = rows.filter(adds).length;
   const decide = (list: PreviewRow[], c: 'add' | 'skip') => setChoices((x) => ({ ...x, ...Object.fromEntries(list.map((r) => [about(r), c])) }));
-  const showRow = (i: number) => (setAll(true), setJump(i));
-  const edit = (list: EditRow[]) => setEdited(list);
+  const open = (v: View) => (setView(v), setJump('views'));
+  const showRow = (i: number) => (setView('rows'), shown.reach(i), setJump(`row-${i}`));
+  const views: [View, string, number?][] = [['rows', 'Transactions', usable ? list.length : undefined]];
+  if (possible.length) views.push(['possible', 'Possible duplicates', possible.length]);
+  if (usable && data.skipped.length) views.push(['skipped', 'Not read as transactions', data.skipped.length]);
+  if (!file.format) views.push(['columns', 'Columns']);
 
-  const why =
-    !usable ? 'Choose a date, a description and an amount column.'
+  const rowLink = (i: number) => <Button kind="text" onClick={() => showRow(i)}>Show the row</Button>;
+  const why: ReactNode =
+    !usable ? <>Choose a date, a description and an amount column. {view !== 'columns' && <Button kind="text" onClick={() => open('columns')}>Show the columns</Button>}</>
     : error ? error
     : account === '' ? 'Choose the account this statement belongs to.'
     : account === 'new' && !fresh.name.trim() ? 'Give the new account a name.'
     : badTyped ? 'Check the balances you typed.'
-    : unfinished >= 0 ? `Row ${unfinished + 1} is not complete yet.`
+    : unfinished >= 0 ? <>Row {unfinished + 1} is not complete yet. {rowLink(unfinished)}</>
     : !current ? 'Checking…'
     : !rows.length ? 'No transactions were found, so there is nothing to save.'
-    : scan && !scan.ready ? (first >= 0 ? `Correct the rows first. The balance breaks at row ${first + 1}.` : scan.reason)
-    : undecided ? `Decide about ${many(undecided, 'possible duplicate')}.`
+    : scan && !scan.ready ? (first >= 0 ? <>Correct the rows first. The balance breaks at row {first + 1}. {rowLink(first)}</> : scan.reason)
+    : undecided ? <>Decide about {many(undecided, 'possible duplicate')}. {view !== 'possible' && <Button kind="text" onClick={() => open('possible')}>Show {undecided === 1 ? 'it' : 'them'}</Button>}</>
     : !scan && rec.status !== 'ok' && !accept ? 'Look at the balance check first.'
     : null;
 
@@ -379,7 +426,7 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
     try {
       const out = await send<Omit<Saved, 'name' | 'scanned'>>('import/commit', {
         ...body, newAccount: account === 'new' ? fresh : undefined, saveAs: file.format ? undefined : saveAs,
-        choices: Object.fromEntries(rows.flatMap((r, i) => (r.match && choices[about(r)] ? [[i, choices[about(r)]]] : []))),
+        choices: Object.fromEntries(rows.flatMap((r) => (r.match && choices[about(r)] ? [[r.i, choices[about(r)]]] : []))),
       });
       onSaved({ ...out, name, scanned: file.scanned });
     } catch (e) {
@@ -388,69 +435,67 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
     }
   };
 
-  const columns = !file.format && (
-    <MapFile file={file} data={data} mapping={mapping} onChange={setMapping} page={page} onPage={setPage} locked={!!edited} onUnlock={() => (setEdited(null), setUsed([]))}
-      lastDay={typed.lastDay} onLastDay={(lastDay) => setTyped({ ...typed, lastDay })} saveAs={saveAs} onSaveAs={setSaveAs} />
-  );
   return (
     <>
       {file.seenBefore && <Notice>You imported this same file on {savedOn(file.seenBefore)}. Rows that are already stored are not added twice.</Notice>}
-      {file.scanned && <Notice tone="warn"><b>Read from a scan.</b> Digits can be misread. Compare every row with the paper, and correct it here. It can be saved once the balances add up.</Notice>}
+      {file.scanned && <Notice tone="warn"><b>Read from a scan.</b> Digits can be misread. Compare every row with the paper, and correct it here. It can be saved once the balances add up.{unsure.length > 0 && <> {many(unsure.length, 'row is', 'rows are')} marked for a closer look. <Button kind="text" onClick={() => showRow(rows.indexOf(unsure[0]!))}>Show {unsure.length === 1 ? 'it' : 'the first'}</Button></>}</Notice>}
       {file.unread.length > 0 && <Notice tone="warn">{file.unread.length === 1 ? `Page ${file.unread[0]} holds` : `Pages ${file.unread.join(', ')} hold`} no text and {file.unread.length === 1 ? 'was' : 'were'} not read.</Notice>}
-      {file.source === 'guess' && columns}
       <Card title={file.format?.label ?? (layout || 'Statement')} sub={usable && rows.length ? `${period(data.periodStart, data.periodEnd)} · ${many(rows.length, 'transaction')}` : undefined}
         aside={file.source === 'guess' ? <span className="tag warn">Columns guessed</span> : <span className="tag good"><Icon name="check" size={13} /> {file.source === 'saved' ? 'Your saved layout' : 'Layout recognised'}</span>}>
         <div className="into">
           <Field label="Import into">
-            <select value={account} onChange={(e) => setAccount(e.target.value === 'new' || !e.target.value ? (e.target.value as 'new' | '') : Number(e.target.value))}>
-              {account === '' && <option value="">Choose an account…</option>}
-              {state.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              <option value="new">New account…</option>
-            </select>
+            <Select value={String(account)} onChange={(id) => setAccount(id === 'new' || id === '' ? id : Number(id))}
+              options={[...(account === '' ? [['', 'Choose an account…'] as const] : []), ...state.accounts.map((a) => [String(a.id), a.name] as const), ['new', 'New account…']]} />
           </Field>
           {account === 'new' && (
             <>
-              <Field label="Account name"><input value={fresh.name} maxLength={60} onChange={(e) => setFresh({ ...fresh, name: e.target.value })} /></Field>
-              <Field label="Type"><select value={fresh.type} onChange={(e) => setFresh({ ...fresh, type: e.target.value })}>{ACCOUNT_TYPES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
-              {!file.format && <Field label="Bank or provider (optional)"><input value={fresh.institution} maxLength={60} onChange={(e) => setFresh({ ...fresh, institution: e.target.value })} /></Field>}
+              <Field label="Account name"><Input value={fresh.name} maxLength={60} onChange={(e) => setFresh({ ...fresh, name: e.target.value })} /></Field>
+              <Field label="Type"><Select value={fresh.type} onChange={(type) => setFresh({ ...fresh, type })} options={ACCOUNT_TYPES} /></Field>
+              {!file.format && <Field label="Bank or provider (optional)"><Input value={fresh.institution} maxLength={60} onChange={(e) => setFresh({ ...fresh, institution: e.target.value })} /></Field>}
             </>
           )}
         </div>
-        {usable && rows.length > 0 && (
+        {usable && (
           <Stale when={!current}>
-            <BalanceCheck rec={rec} owed={owed} count={rows.length} broken={first} ready={!scan || scan.ready} onShow={() => showRow(first)} typed={typed} always={file.scanned} onType={setTyped} />
-            {!scan && rec.status !== 'ok' && (
-              <label className="accept"><input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />{rec.status === 'mismatch' ? 'Save it although it does not add up. It stays marked in the import history.' : 'Save it without a balance check.'}</label>
+            {rows.length > 0 && <BalanceCheck rec={rec} owed={owed} count={rows.length} broken={first} ready={!scan || scan.ready} onShow={() => showRow(first)} typed={typed} always={file.scanned} onType={setTyped} />}
+            {data.skipped.length > 0 && (file.scanned || rec.status !== 'ok') && (
+              <p className="after">{many(data.skipped.length, 'line was', 'lines were')} not read as {data.skipped.length === 1 ? 'a transaction' : 'transactions'}. <Button kind="text" onClick={() => open('skipped')}>Look at {data.skipped.length === 1 ? 'it' : 'them'}</Button></p>
+            )}
+            {rows.length > 0 && !scan && rec.status !== 'ok' && (
+              <Check checked={accept} onChange={(e) => setAccept(e.target.checked)}>{rec.status === 'mismatch' ? 'Save it although it does not add up. It stays marked in the import history.' : 'Save it without a balance check.'}</Check>
             )}
           </Stale>
         )}
       </Card>
-      {file.source === 'saved' && <details className="card fold"><summary>Change how this file is read</summary>{columns}</details>}
-      {possible.length > 0 && (
-        <Card title={`${many(possible.length, 'row')} may already be stored`} sub="Same day and amount as a stored transaction, but not certainly the same one." className="dups"
-          aside={<div className="row"><Button onClick={() => decide(possible, 'skip')}>Skip all</Button><Button onClick={() => decide(possible, 'add')}>Add all</Button></div>}>
-          <ul>
-            {possible.map((r) => (
-              <li key={r.i}>
-                <div><b>{r.description}</b><small>{formatDate(r.date)} · stored as “{r.match!.description}”</small></div>
-                <Money value={r.amount} sign />
-                <fieldset><legend className="sr">{r.description}</legend>{([['skip', 'Skip, same one'], ['add', 'Add, another one']] as const).map(([c, label]) => <label key={c}><input type="radio" name={`dup-${r.i}`} checked={choices[about(r)] === c} onChange={() => decide([r], c)} />{label}</label>)}</fieldset>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-      <Card title="Transactions in this file" sub={file.scanned ? 'Correct what was misread. Marked rows were hard to read or have an unexpected date.' : undefined}>
+      <Card id="views" className="stacked">
         {error && <Notice tone="bad">{error}</Notice>}
-        {!usable ? <Empty>Choose a date, a description and an amount column to see the transactions.</Empty>
-          : file.scanned ? <ScanRows list={edited ?? fromFile} seen={current ? rows : []} broken={current ? first : -1} onChange={edit} onJump={setJump} />
+        <Views label="What to check" value={view} options={views} onChange={setView} />
+        {view === 'columns' ? (
+          <MapFile file={file} data={data} mapping={mapping} onChange={setMapping} onPage={setPage} locked={!!edited} onUnlock={() => (setEdited(null), setUsed([]))}
+            lastDay={typed.lastDay} onLastDay={(lastDay) => setTyped({ ...typed, lastDay })} saveAs={saveAs} onSaveAs={setSaveAs} />
+        ) : view === 'possible' ? <Possible list={possible} choices={choices} onDecide={decide} />
+          : view === 'skipped' ? (
+            <Skipped list={data.skipped} used={used} onUse={file.scanned ? (line, n) => {
+              const down = list.length > 1 && list[0]!.date > list.at(-1)!.date;
+              const date = line.draft?.date ?? '';
+              const spot = date ? list.findIndex((r) => (down ? r.date < date : r.date > date)) : -1;
+              const to = spot < 0 ? list.length : spot;
+              setEdited(list.toSpliced(to, 0, { key: nextKey++, date, description: line.draft?.description ?? '', out: true, amount: '', balance: '' }));
+              setUsed([...used, n]);
+              showRow(to);
+            } : undefined} />
+          )
+          : !usable ? <Empty>Choose a date, a description and an amount column to see the transactions.</Empty>
+          : file.scanned ? <ScanRows list={list} shown={shown.rows} end={shown.end} seen={current ? rows : []} broken={current ? first : -1} onChange={setEdited} onJump={showRow} />
           : !rows.length ? <Empty>No transactions were found with these columns.</Empty>
           : (
             <Stale when={!current}>
+              <Count shown={shown.rows.length} total={rows.length} one="transaction" />
+              {rows.length >= 3000 && <p className="muted">Only the first 3.000 rows are shown. All of them are saved.</p>}
               <table className="rows stack">
                 <thead><tr><th>Date</th><th>Description</th><th className="num">Amount</th><th className="num">Balance</th><th>Status</th></tr></thead>
                 <tbody>
-                  {(all ? rows : rows.slice(0, 12)).map((r, i) => (
+                  {rows.slice(0, shown.rows.length).map((r, i) => (
                     <tr key={i} id={`row-${i}`} tabIndex={-1} className={[i === first ? 'broken' : '', adds(r) ? '' : 'left'].join(' ')}>
                       <td>{formatDate(r.date)}</td><td>{r.description}</td><td className="num"><Money value={r.amount} sign /></td><td className="num muted">{r.balance === null ? '' : formatIDR(r.balance)}</td>
                       <td><RowStatus row={r} choice={choices[about(r)]} onChoose={(c) => decide([r], c)} />{i === first && <span className="tag bad">Balance breaks here</span>}</td>
@@ -458,30 +503,38 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
                   ))}
                 </tbody>
               </table>
-              {!all && rows.length > 12 && <Button onClick={() => setAll(true)}>Show all {rows.length} rows</Button>}
-              {rows.length >= 3000 && <p className="muted">Only the first 3.000 rows are shown. All of them are saved.</p>}
+              <ListEnd {...shown.end} />
             </Stale>
           )}
       </Card>
-      {usable && data.skipped.length > 0 && (
-        <Skipped list={data.skipped} open={file.scanned || rec.status !== 'ok'} used={used} onUse={file.scanned ? (line, n) => {
-          const list = edited ?? fromFile;
-          const down = list.length > 1 && list[0]!.date > list.at(-1)!.date;
-          const date = line.draft?.date ?? '';
-          const spot = date ? list.findIndex((r) => (down ? r.date < date : r.date > date)) : -1;
-          const to = spot < 0 ? list.length : spot;
-          setEdited(list.toSpliced(to, 0, { key: nextKey++, date, description: line.draft?.description ?? '', out: true, amount: '', balance: '' }));
-          setUsed([...used, n]);
-          setJump(to);
-        } : undefined} />
-      )}
-      <p className="muted report-line">Something not read right? <Button kind="ghost" onClick={() => setReport(true)}>Describe this file’s layout</Button></p>
       <div className="save-bar">
         <div role="status">{usable && rows.length > 0 && <b>{added} to add{rows.length - added > 0 && `, ${rows.length - added} not added`}</b>}<small>{why ?? (added ? 'Nothing is saved until you confirm.' : 'Nothing new. Saving only records that this statement was read.')}</small></div>
         {leave}
         <Button kind="primary" icon="check" busy={busy} disabled={!!why} onClick={() => void save()}>{more ? 'Save, next file' : added ? `Save ${many(added, 'transaction')}` : 'Save statement'}</Button>
       </div>
-      {report && <Report id={file.id} onClose={() => setReport(false)} />}
+    </>
+  );
+}
+
+/** The decisions live in the page, so they also hold for rows that are not on screen yet. */
+function Possible({ list, choices, onDecide }: { list: PreviewRow[]; choices: Record<string, 'add' | 'skip'>; onDecide: (list: PreviewRow[], c: 'add' | 'skip') => void }) {
+  const { rows, end } = useShown(list);
+  return (
+    <>
+      <p className="muted">These may already be stored. They have the same day and amount as a stored transaction, but are not certainly the same one.</p>
+      <div className="row"><Button onClick={() => onDecide(list, 'skip')}>Skip all</Button><Button onClick={() => onDecide(list, 'add')}>Add all</Button><Count shown={rows.length} total={list.length} one="possible duplicate" /></div>
+      <div>
+        <ul className="dups">
+          {rows.map((r) => (
+            <li key={r.i}>
+              <div><b>{r.description}</b><small>{formatDate(r.date)} · stored as “{r.match!.description}”</small></div>
+              <Money value={r.amount} sign />
+              <Choice inline quiet legend={r.description} value={choices[about(r)]} onChange={(c) => onDecide([r], c)} options={[['skip', 'Skip, same one'], ['add', 'Add, another one']]} />
+            </li>
+          ))}
+        </ul>
+        <ListEnd {...end} />
+      </div>
     </>
   );
 }
@@ -489,7 +542,7 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
 function RowStatus({ row, choice, onChoose }: { row: PreviewRow; choice?: 'add' | 'skip'; onChoose: (c: 'add' | 'skip') => void }) {
   if (row.status === 'new') return <span className="tag good">New</span>;
   if (row.status === 'possible') return <span className="tag warn">{choice === 'add' ? 'Will be added' : choice === 'skip' ? 'Will be skipped' : 'Possible duplicate'}</span>;
-  return choice === 'add' ? <><span className="tag warn">Will be added again</span><Button kind="ghost" onClick={() => onChoose('skip')}>Undo</Button></> : <><span className="tag">Already stored</span><Button kind="ghost" onClick={() => onChoose('add')}>Add anyway</Button></>;
+  return choice === 'add' ? <><span className="tag warn">Will be added again</span><Button kind="link" small onClick={() => onChoose('skip')}>Undo</Button></> : <><span className="tag">Already stored</span><Button kind="link" small onClick={() => onChoose('add')}>Add anyway</Button></>;
 }
 
 function BalanceCheck({ rec, owed, count, broken, ready, always, onShow, typed, onType }: {
@@ -501,7 +554,7 @@ function BalanceCheck({ rec, owed, count, broken, ready, always, onShow, typed, 
   const good = rec.status === 'ok' && ready && !rec.brokenAt.length;
   const field = (k: 'opening' | 'closing', label: string) => (
     <Field label={label} hint={typed[k].trim() && parseInput(typed[k]) === null ? 'Write it like 1.250.000,50' : undefined}>
-      <input inputMode="decimal" value={typed[k]} placeholder={rec[k] === null ? 'As printed' : plain(owed ? 0 - rec[k] : rec[k])} aria-invalid={!!typed[k].trim() && parseInput(typed[k]) === null} onChange={(e) => onType({ ...typed, [k]: e.target.value })} />
+      <MoneyInput value={typed[k]} placeholder={rec[k] === null ? 'As printed' : plain(owed ? 0 - rec[k] : rec[k])} aria-invalid={!!typed[k].trim() && parseInput(typed[k]) === null} onChange={(e) => onType({ ...typed, [k]: e.target.value })} />
     </Field>
   );
   return (
@@ -529,7 +582,7 @@ function BalanceCheck({ rec, owed, count, broken, ready, always, onShow, typed, 
 }
 
 /** Rows read from a picture: every cell can be corrected. */
-function ScanRows({ list, seen, broken, onChange, onJump }: { list: EditRow[]; seen: PreviewRow[]; broken: number; onChange: (l: EditRow[]) => void; onJump: (i: number) => void }) {
+function ScanRows({ list, shown, end, seen, broken, onChange, onJump }: { list: EditRow[]; shown: EditRow[]; end: End; seen: PreviewRow[]; broken: number; onChange: (l: EditRow[]) => void; onJump: (i: number) => void }) {
   const set = (i: number, part: Partial<EditRow>) => onChange(list.with(i, { ...list[i]!, ...part }));
   const addAfter = (i: number) => {
     onChange(list.toSpliced(i + 1, 0, { key: nextKey++, date: list[i]?.date ?? '', description: '', out: true, amount: '', balance: '' }));
@@ -537,54 +590,61 @@ function ScanRows({ list, seen, broken, onChange, onJump }: { list: EditRow[]; s
   };
   return (
     <>
-      {list.length > 0 && <div className="scan-head" aria-hidden="true"><span /><span>Date</span><span>Description</span><span>Out or in</span><span>Amount</span><span>Balance</span></div>}
-      <ol className="scan-rows">
-        {list.map((r, i) => {
-          const s = seen[i];
-          const n = i + 1;
-          return (
-            <li key={r.key} id={`row-${i}`} tabIndex={-1} className={[i === broken ? 'broken' : '', s?.unsure ? 'unsure' : '', finished(r) ? '' : 'open'].join(' ')}>
-              <span className="no">{n}</span>
-              <input className="d" type="date" aria-label={`Row ${n}, date`} value={r.date} onChange={(e) => set(i, { date: e.target.value })} />
-              <input className="t" aria-label={`Row ${n}, description`} value={r.description} onChange={(e) => set(i, { description: e.target.value })} />
-              <select className="o" aria-label={`Row ${n}, direction`} value={r.out ? 'out' : 'in'} onChange={(e) => set(i, { out: e.target.value === 'out' })}><option value="out">Out</option><option value="in">In</option></select>
-              <input className="a num" inputMode="decimal" aria-label={`Row ${n}, amount`} placeholder="Amount" aria-invalid={!parseInput(r.amount)} value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} />
-              <input className="b num" aria-label={`Row ${n}, balance`} placeholder="Balance" aria-invalid={!!r.balance.trim() && parseInput(r.balance) === null} value={r.balance} onChange={(e) => set(i, { balance: e.target.value })} />
-              <span className="x"><Button kind="ghost" icon="plus" aria-label={`Add a row below row ${n}`} title="Add a row below" onClick={() => addAfter(i)} /><Button kind="ghost" icon="trash" aria-label={`Delete row ${n}`} title="Delete this row" onClick={() => onChange(list.toSpliced(i, 1))} /></span>
-              {(i === broken || s?.unsure || (s && s.status !== 'new')) && (
-                <span className="s">
-                  {i === broken && <span className="tag bad">Balance first breaks here. Compare this row and the one before it</span>}
-                  {s?.unsure && <span className="tag warn">Check this row</span>}
-                  {s?.status === 'known' && <span className="tag">Already stored</span>}
-                  {s?.status === 'possible' && <span className="tag warn">Possible duplicate</span>}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+      <p className="muted">Correct what was misread. Marked rows were hard to read or have an unexpected date.</p>
+      <div className="row"><Button icon="plus" onClick={() => addAfter(list.length - 1)}>Add a row</Button>{list.length > 0 && <Count shown={shown.length} total={list.length} one="transaction" />}</div>
       {!list.length && <Empty>No transactions could be read. Add them by hand, or cancel.</Empty>}
-      <Button icon="plus" onClick={() => addAfter(list.length - 1)}>Add a row</Button>
+      <div>
+        {list.length > 0 && <div className="scan-head" aria-hidden="true"><span /><span>Date</span><span>Description</span><span>Out or in</span><span>Amount</span><span>Balance</span></div>}
+        <ol className="scan-rows">
+          {shown.map((r, i) => {
+            const s = seen[i];
+            const n = i + 1;
+            return (
+              <li key={r.key} id={`row-${i}`} tabIndex={-1} className={[i === broken ? 'broken' : '', s?.unsure ? 'unsure' : '', finished(r) ? '' : 'open'].join(' ')}>
+                <span className="no">{n}</span>
+                <Input className="d" type="date" aria-label={`Row ${n}, date`} value={r.date} onChange={(e) => set(i, { date: e.target.value })} />
+                <Input className="t" aria-label={`Row ${n}, description`} value={r.description} onChange={(e) => set(i, { description: e.target.value })} />
+                <Select className="o" aria-label={`Row ${n}, direction`} value={r.out ? 'out' : 'in'} onChange={(way) => set(i, { out: way === 'out' })} options={[['out', 'Out'], ['in', 'In']]} />
+                <Input className="a num" inputMode="decimal" aria-label={`Row ${n}, amount`} placeholder="Amount" aria-invalid={!parseInput(r.amount)} value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} />
+                <Input className="b num" aria-label={`Row ${n}, balance`} placeholder="Balance" aria-invalid={!!r.balance.trim() && parseInput(r.balance) === null} value={r.balance} onChange={(e) => set(i, { balance: e.target.value })} />
+                <span className="x"><Button kind="ghost" icon="plus" aria-label={`Add a row below row ${n}`} title="Add a row below" onClick={() => addAfter(i)} /><Button kind="ghost" icon="trash" aria-label={`Delete row ${n}`} title="Delete this row" onClick={() => onChange(list.toSpliced(i, 1))} /></span>
+                {(i === broken || s?.unsure || (s && s.status !== 'new')) && (
+                  <span className="s">
+                    {i === broken && <span className="tag bad">Balance first breaks here. Compare this row and the one before it</span>}
+                    {s?.unsure && <span className="tag warn">Check this row</span>}
+                    {s?.status === 'known' && <span className="tag">Already stored</span>}
+                    {s?.status === 'possible' && <span className="tag warn">Possible duplicate</span>}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <ListEnd {...end} />
+      </div>
     </>
   );
 }
 
-function Skipped({ list, open, used, onUse }: { list: SkippedLine[]; open: boolean; used: number[]; onUse?: (l: SkippedLine, n: number) => void }) {
-  const order = list.map((l, n) => ({ ...l, n })).sort((a, b) => Number(b.notable) - Number(a.notable));
+function Skipped({ list, used, onUse }: { list: SkippedLine[]; used: number[]; onUse?: (l: SkippedLine, n: number) => void }) {
   const notable = list.filter((l) => l.notable).length;
+  const { rows, end } = useShown(list.map((l, n) => ({ ...l, n })).sort((a, b) => Number(b.notable) - Number(a.notable)));
   return (
-    <details className="card fold" open={open && notable > 0}>
-      <summary>{many(list.length, 'line')} not read as transactions{notable > 0 && <span className={open ? 'tag warn' : 'tag'}>{notable} with a date or amount</span>}</summary>
+    <>
       <p className="muted">Headings, totals and notes belong here. A transaction does not.</p>
-      <ul className="skipped">
-        {order.map((l) => (
-          <li key={l.n} className={l.notable ? 'notable' : undefined}>
-            <small>{l.src}</small><span>{l.text}</span>
-            {onUse && l.notable && (used.includes(l.n) ? <span className="tag">Added as a row</span> : <Button onClick={() => onUse(l, l.n)}>Make it a row</Button>)}
-          </li>
-        ))}
-      </ul>
-    </details>
+      <div className="row"><Count shown={rows.length} total={list.length} one="line" />{notable > 0 && <span className="tag warn">{notable} with a date or amount</span>}</div>
+      <div>
+        <ul className="skipped">
+          {rows.map((l) => (
+            <li key={l.n} className={l.notable ? 'notable' : undefined}>
+              <small>{l.src}</small><span>{l.text}</span>
+              {onUse && l.notable && (used.includes(l.n) ? <span className="tag">Added as a row</span> : <Button small onClick={() => onUse(l, l.n)}>Make it a row</Button>)}
+            </li>
+          ))}
+        </ul>
+        <ListEnd {...end} />
+      </div>
+    </>
   );
 }
 
@@ -594,44 +654,37 @@ const DELIMITERS = [[',', 'Comma ,'], [';', 'Semicolon ;'], ['\t', 'Tab'], ['|',
 const ENCODINGS = [['utf-8', 'UTF-8 (usual)'], ['windows-1252', 'Windows-1252 (older Excel)'], ['utf-16le', 'UTF-16 LE'], ['utf-16be', 'UTF-16 BE']] as const;
 const ORDERS = [['DMY', 'Day, month, year'], ['MDY', 'Month, day, year'], ['YMD', 'Year, month, day'], ['DM', 'Day and month, no year']] as const;
 
-function Pick<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
-  return <Field label={label}><select value={value} onChange={(e) => onChange(e.target.value as T)}>{options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></Field>;
-}
-
-function MapFile({ file, data, mapping: m, onChange, page, onPage, locked, onUnlock, lastDay, onLastDay, saveAs, onSaveAs }: {
-  file: Opened; data: Preview; mapping: Mapping; onChange: (m: Mapping) => void; page: number; onPage: (n: number) => void; locked: boolean; onUnlock: () => void;
+function MapFile({ file, data, mapping: m, onChange, onPage, locked, onUnlock, lastDay, onLastDay, saveAs, onSaveAs }: {
+  file: Opened; data: Preview; mapping: Mapping; onChange: (m: Mapping) => void; onPage: (n: number) => void; locked: boolean; onUnlock: () => void;
   lastDay: string; onLastDay: (d: string) => void; saveAs: string; onSaveAs: (s: string) => void;
 }) {
-  if (locked) return <Card title="Which column is which?"><Notice action={<Button onClick={onUnlock}>Change the columns</Button>}>You have corrected rows by hand. Changing the columns reads the scan again and drops those corrections.</Notice></Card>;
+  if (locked) return <Notice action={<Button onClick={onUnlock}>Change the columns</Button>}>You have corrected rows by hand. Changing the columns reads the scan again and drops those corrections.</Notice>;
   const { csv, pdf } = m;
   const width = csv ? Math.max(1, ...(data.grid ?? []).map((r) => r.length)) : pdf!.edges.length - 1;
   const roles = rolesOf(m.columns, width);
   const setRoles = (r: Role[]) => onChange({ ...m, columns: columnsOf(r) });
   const lines = data.grid?.slice(0, 14) ?? [];
   return (
-    <Card title="Which column is which?" sub="This layout is not built in, so the app guessed. Correct the guess here. The transactions below follow along.">
+    <>
+      <p className="muted">{file.source === 'guess' ? 'This layout is not built in, so the app guessed. Correct the guess here.' : 'Change here how this file is read.'} The transactions follow along.</p>
       <div className="map-options">
         {csv && (
           <>
-            <Pick label="Separator" value={csv.delimiter} options={DELIMITERS} onChange={(delimiter) => onChange({ ...m, csv: { ...csv, delimiter } })} />
-            <Pick label="Text encoding" value={csv.encoding} options={ENCODINGS} onChange={(encoding) => onChange({ ...m, csv: { ...csv, encoding } })} />
-            <Pick label="Headings are on" value={String(csv.headerRow)} options={[['-1', 'No heading line'], ...Array.from({ length: Math.max(lines.length, csv.headerRow + 1) }, (_, i) => [String(i), `Line ${i + 1}`] as const)]} onChange={(v) => onChange({ ...m, csv: { ...csv, headerRow: Number(v) } })} />
+            <Field label="Separator"><Select value={csv.delimiter} options={DELIMITERS} onChange={(delimiter) => onChange({ ...m, csv: { ...csv, delimiter } })} /></Field>
+            <Field label="Text encoding"><Select value={csv.encoding} options={ENCODINGS} onChange={(encoding) => onChange({ ...m, csv: { ...csv, encoding } })} /></Field>
+            <Field label="Headings are on"><Select value={String(csv.headerRow)} options={[['-1', 'No heading line'], ...Array.from({ length: Math.max(lines.length, csv.headerRow + 1) }, (_, i) => [String(i), `Line ${i + 1}`] as const)]} onChange={(v) => onChange({ ...m, csv: { ...csv, headerRow: Number(v) } })} /></Field>
           </>
         )}
-        <Pick label="Dates are written" value={m.dateOrder} options={ORDERS} onChange={(dateOrder) => onChange({ ...m, dateOrder })} />
-        <Pick label="Amounts are written" value={m.decimal} options={[[',', '1.234.567,89'], ['.', '1,234,567.89']] as const} onChange={(decimal) => onChange({ ...m, decimal })} />
-        {m.columns.amount !== undefined && <Pick label="An amount without a sign or mark is" value={m.unsigned} options={[['out', 'Money out'], ['in', 'Money in']] as const} onChange={(unsigned) => onChange({ ...m, unsigned })} />}
-        {m.dateOrder === 'DM' && <Field label="Last day of the statement" hint="Needed to know the year"><input type="date" value={lastDay} onChange={(e) => onLastDay(e.target.value)} /></Field>}
+        <Field label="Dates are written"><Select value={m.dateOrder} options={ORDERS} onChange={(dateOrder) => onChange({ ...m, dateOrder })} /></Field>
+        <Field label="Amounts are written"><Select value={m.decimal} options={[[',', '1.234.567,89'], ['.', '1,234,567.89']] as const} onChange={(decimal) => onChange({ ...m, decimal })} /></Field>
+        {m.columns.amount !== undefined && <Field label="An amount without a sign or mark is"><Select value={m.unsigned} options={[['out', 'Money out'], ['in', 'Money in']] as const} onChange={(unsigned) => onChange({ ...m, unsigned })} /></Field>}
+        {m.dateOrder === 'DM' && <Field label="Last day of the statement" hint="Needed to know the year"><Input type="date" value={lastDay} onChange={(e) => onLastDay(e.target.value)} /></Field>}
       </div>
+      {pdf && data.page && <Check checked={pdf.merge} onChange={(e) => onChange({ ...m, pdf: { ...pdf, merge: e.target.checked } })}>A line without a date continues the transaction above it</Check>}
+      <div className="remember"><Field label="Remember this layout as" hint="Later files with the same headings are read this way. Leave it empty to use it once."><Input value={saveAs} maxLength={60} placeholder="For example: Bank Contoh savings" onChange={(e) => onSaveAs(e.target.value)} /></Field></div>
       {csv && data.grid && <CsvColumns grid={data.grid} headerRow={csv.headerRow} roles={roles} onChange={setRoles} />}
-      {pdf && data.page && (
-        <>
-          <ColumnEditor page={data.page} pages={file.pages?.length ?? 1} onPage={onPage} cut={{ edges: pdf.edges, roles }} onChange={(c) => onChange({ ...m, pdf: { ...pdf, edges: c.edges }, columns: columnsOf(c.roles) })} />
-          <label className="accept"><input type="checkbox" checked={pdf.merge} onChange={(e) => onChange({ ...m, pdf: { ...pdf, merge: e.target.checked } })} />A line without a date continues the transaction above it</label>
-        </>
-      )}
-      <div className="remember"><Field label="Remember this layout as" hint="Later files with the same headings are read this way. Leave it empty to use it once."><input value={saveAs} maxLength={60} placeholder="For example: Bank Contoh savings" onChange={(e) => onSaveAs(e.target.value)} /></Field></div>
-    </Card>
+      {pdf && data.page && <ColumnEditor page={data.page} pages={file.pages?.length ?? 1} onPage={onPage} cut={{ edges: pdf.edges, roles }} onChange={(c) => onChange({ ...m, pdf: { ...pdf, edges: c.edges }, columns: columnsOf(c.roles) })} />}
+    </>
   );
 }
 

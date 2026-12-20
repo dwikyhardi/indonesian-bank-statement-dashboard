@@ -6,17 +6,16 @@
 .line-chart .grid { stroke: var(--grid); }
 .line-chart .axis { stroke: var(--axis); }
 .line-chart .cross { stroke: var(--axis); }
+.chart-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.chart-head > .btn { margin-left: auto; }
 .line-chart .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: var(--ink-2); }
 .line-chart .legend li { display: flex; align-items: center; gap: 7px; }
 .line-chart .legend i, .tip i { width: 14px; height: 2px; border-radius: 2px; flex: none; }
-.tip { position: absolute; top: 4px; pointer-events: none; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; padding: 8px 11px; font-size: 13px; box-shadow: 0 6px 20px rgb(0 0 0 / 14%); max-width: 72%; }
+.tip { position: absolute; top: 4px; pointer-events: none; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-m); padding: 8px 11px; font-size: 13px; box-shadow: 0 6px 20px rgb(0 0 0 / 14%); max-width: 72%; }
 .tip > span { color: var(--ink-2); }
 .tip > div { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .tip b { font-variant-numeric: tabular-nums; }
 .tip small { color: var(--ink-2); }
-.line-chart .as-table > summary, .quiet-list > summary { cursor: pointer; color: var(--ink-2); font-size: 14px; width: fit-content; }
-.line-chart .as-table > .scroll { max-height: 320px; overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; }
-.line-chart .as-table th { position: sticky; top: 0; background: var(--surface); }
 
 /* Rows shared by the planner pages */
 .lined > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 11px 0; border-top: 1px solid var(--line); }
@@ -28,23 +27,16 @@
 .lined .cost { display: grid; justify-items: end; text-align: right; }
 .lined .cost small { color: var(--ink-2); }
 .lined .acts { display: flex; flex-wrap: wrap; gap: 2px; grid-column: 1 / -1; margin-left: -9px; }
-.lined .btn.ghost { min-height: 30px; padding: 3px 9px; font-size: 13px; color: var(--ink-2); }
-.lined .btn.ghost:hover { color: var(--ink); }
+h3 + .lined { margin-top: 8px; }
 .lined .tag { width: fit-content; white-space: normal; margin-top: 3px; }
-.quiet-list { margin-top: 14px; }
-.assume ul { display: grid; gap: 7px; padding-left: 18px; list-style: disc; color: var(--ink-2); font-size: 14px; max-width: 78ch; }
-.form-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
-.form-row > .field { flex: 1 1 130px; min-width: 0; }
-.form-row > .field input, .form-row > .field select { width: 100%; }
-.form-row > .wide { flex-basis: 190px; }
-.terms { display: grid; gap: 12px; grid-column: 1 / -1; background: var(--sunken); border-radius: 12px; padding: 14px; }
+.terms { grid-column: 1 / -1; background: var(--sunken); border-radius: var(--radius-m); padding: 14px; }
 .terms p { font-size: 13px; color: var(--ink-2); }
 .form-row > .field:has(.with-unit) { flex-basis: 200px; }
 .with-unit { display: flex; gap: 6px; }
-.with-unit input { flex: 1 1 60px; }
-.with-unit select { flex: 1 1 100px; }
+.with-unit > :first-child { flex: 1 1 80px; }
+.with-unit > :last-child { flex: 1 1 110px; }
 .extra { display: grid; grid-template-columns: minmax(0, 1fr) 170px; gap: 8px 20px; align-items: center; }
-.extra input[type='range'] { width: 100%; min-height: 30px; }
+.extra + .notice { margin-top: 12px; }
 .plans td:first-child b { display: block; font-weight: 570; }
 .plans td:first-child small { color: var(--ink-2); display: block; max-width: 34ch; white-space: normal; }
 .plans .swatch { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 7px; }
@@ -52,10 +44,6 @@
   .extra { grid-template-columns: minmax(0, 1fr); }
   .plans th, .plans td { padding: 8px 6px; }
   .plans th { white-space: normal; vertical-align: bottom; }
-}
-@media (max-width: 820px) {
-  .lined .btn.ghost { min-height: 36px; }
-  .extra input[type='range'] { min-height: 36px; }
 }
 .page-stack { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .page-stack .stats { display: flex; flex-wrap: wrap; }

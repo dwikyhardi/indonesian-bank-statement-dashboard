@@ -82,6 +82,24 @@ test('every page can be read in demo mode', async () => {
   assert.equal((await call('/api/other/state')).status, 404);
 });
 
+test('a list read page by page holds every row once, in the same order', async () => {
+  const { first, last } = await ok('demo/state');
+  const flow = await ok(`demo/flow?from=${first}&to=${last}`);
+  const account = flow.nodes.find((n: { layer: string }) => n.layer === 'account').id;
+  for (const p of [`transactions?from=${first}&to=${last}`, `flow/transactions?from=${first}&to=${last}&key=${encodeURIComponent(account)}`]) {
+    const whole = await ok(`demo/${p}&limit=5000`);
+    assert.equal(whole.rows.length, whole.total, p);
+    assert.ok(whole.total > 70, p);
+    const ids: number[] = [];
+    while (ids.length < whole.total) {
+      const { rows, total } = await ok(`demo/${p}&limit=70&offset=${ids.length}`);
+      assert.ok(rows.length && total === whole.total, p);
+      ids.push(...rows.map((r: { id: number }) => r.id));
+    }
+    assert.deepEqual(ids, whole.rows.map((r: { id: number }) => r.id), p);
+  }
+});
+
 test('only the owner can read the data folder and its files', async () => {
   assert.equal(fs.statSync(data).mode & 0o777, 0o700);
   const names = fs.readdirSync(data);

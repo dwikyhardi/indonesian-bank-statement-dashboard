@@ -16,6 +16,7 @@
     "check:real": "node scripts/check-real.ts"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "d3-sankey": "^0.12.3",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",

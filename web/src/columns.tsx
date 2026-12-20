@@ -1,11 +1,11 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { addEdge, moveEdge, removeEdge, ROLES, setRole, type Cut, type Role } from './roles.ts';
-import { Button } from './ui.tsx';
+import { Button, Select, Stepper } from './ui.tsx';
 
 export interface PageView { n: number; width: number; height: number; lines: { y: number; items: { x: number; w: number; s: string }[] }[] }
 
 export function RoleSelect({ value, onChange, label }: { value: Role; onChange: (r: Role) => void; label: string }) {
-  return <select aria-label={label} value={value} className={value === 'skip' ? 'category todo' : undefined} onChange={(e) => onChange(e.target.value as Role)}>{ROLES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>;
+  return <Select aria-label={label} value={value} onChange={onChange} options={ROLES} />;
 }
 
 /** One page of the statement as positioned text, with column borders to drag or move by keyboard. */
@@ -33,14 +33,14 @@ export function ColumnEditor({ page, pages, onPage, cut, onChange }: { page: Pag
   };
   return (
     <div className="col-editor">
+      <div className="row">
+        <Button icon="plus" onClick={widest}>Add a border</Button>
+        {pages > 1 && <Stepper unit="page" first={page.n <= 1} last={page.n >= pages} onStep={(n) => onPage(page.n + n)}>Page {page.n} of {pages}</Stepper>}
+        <span className="muted hint">Drag a border, or select it and use the arrow keys. Delete removes it. Double-click the page to add one.</span>
+      </div>
       <ol className="col-roles">
         {roles.map((r, i) => <li key={i}><span aria-hidden="true">{i + 1}</span><RoleSelect label={`Column ${i + 1}`} value={r} onChange={(role) => onChange({ edges, roles: setRole(roles, i, role) })} /></li>)}
       </ol>
-      <div className="row">
-        <Button icon="plus" onClick={widest}>Add a border</Button>
-        {pages > 1 && <span className="stepper"><Button kind="ghost" icon="left" aria-label="Previous page" disabled={page.n <= 1} onClick={() => onPage(page.n - 1)} />Page {page.n} of {pages}<Button kind="ghost" icon="right" aria-label="Next page" disabled={page.n >= pages} onClick={() => onPage(page.n + 1)} /></span>}
-        <span className="muted hint">Drag a border, or select it and use the arrow keys. Delete removes it. Double-click the page to add one.</span>
-      </div>
       <div className="page-scroll">
         <svg ref={svg} viewBox={`0 0 ${page.width} ${page.height}`} role="group" aria-label={`Page ${page.n} with ${roles.length} columns`} onDoubleClick={(e) => onChange(addEdge(cut, Math.round(toX(e.clientX))))}>
           {roles.map((r, i) => <rect key={i} className={r === 'skip' ? 'col skip' : 'col'} x={edges[i]} y={0} width={edges[i + 1]! - edges[i]!} height={page.height} />)}

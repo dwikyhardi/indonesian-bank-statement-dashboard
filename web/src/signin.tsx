@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { request } from './api.ts';
-import { Button, Field, Notice } from './ui.tsx';
+import { Button, Field, Input, Notice } from './ui.tsx';
 
 export function SignIn({ needsSetup, canSetUp, done }: { needsSetup: boolean; canSetUp: boolean; done: () => void }) {
   const [password, setPassword] = useState('');
@@ -35,9 +35,9 @@ export function SignIn({ needsSetup, canSetUp, done }: { needsSetup: boolean; ca
             {needsSetup && <p className="muted">It protects your data from other people and devices that can reach this app. There is no way to recover it by email, so keep it somewhere safe.</p>}
             <input type="text" name="username" value="owner" autoComplete="username" readOnly hidden />
             <Field label="Password" hint={needsSetup ? 'At least 10 characters' : undefined}>
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={needsSetup ? 'new-password' : 'current-password'} minLength={needsSetup ? 10 : undefined} required autoFocus />
+              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={needsSetup ? 'new-password' : 'current-password'} minLength={needsSetup ? 10 : undefined} required autoFocus />
             </Field>
-            {needsSetup && <Field label="Type it again"><input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required /></Field>}
+            {needsSetup && <Field label="Type it again"><Input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required /></Field>}
             {error && <Notice tone="bad">{error}</Notice>}
             <Button kind="primary" type="submit" busy={busy}>{needsSetup ? 'Save password' : 'Sign in'}</Button>
           </>

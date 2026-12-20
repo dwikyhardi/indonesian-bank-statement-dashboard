@@ -1,40 +1,73 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { addMonths, formatDate, formatMonth, monthEnd, monthStart } from '../../shared/dates.ts';
 import { formatIDR } from '../../shared/money.ts';
-import { useApp } from './app.tsx';
+import { go, useApp, useRoute } from './app.tsx';
+import { Button, Check, Chip, Icon, Input, Select, Stepper } from './controls.tsx';
 
-const ICONS = {
-  flow: 'M3 6c9 0 9 5 18 5M3 13c9 0 9 5 18 5', list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01', bars: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
-  repeat: 'M4 11a7 7 0 0 1 12-4l3 3M19 4v6h-6M20 13a7 7 0 0 1-12 4l-3-3M5 20v-6h6', down: 'M3 6l7 7 4-4 7 8M21 11v6h-6', line: 'M3 17l5-6 4 3 8-9M3 21h18',
-  stack: 'M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5', import: 'M12 3v12M7 10l5 5 5-5M4 20h16', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4', out: 'M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9',
-  more: 'M5 12h.01M12 12h.01M19 12h.01', close: 'M6 6l12 12M18 6L6 18', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', check: 'M5 13l4 4L19 7', warn: 'M12 4l9 16H3L12 4zM12 10v4M12 17h.01',
-  info: 'M12 11v6M12 7.5h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', swap: 'M4 8h14l-3-3M20 16H6l3 3', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3', plus: 'M12 5v14M5 12h14', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
-} as const;
-export type IconName = keyof typeof ICONS;
-export const Icon = ({ name, size = 18 }: { name: IconName; size?: number }) => (
-  <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>
-);
+export * from './controls.tsx';
 
-export function Button({ kind = 'plain', busy, icon, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'plain' | 'primary' | 'danger' | 'ghost'; busy?: boolean; icon?: IconName }) {
-  return <button type="button" {...rest} disabled={rest.disabled || busy} className={`btn ${kind} ${rest.className ?? ''}`}>{busy ? <span className="spin" /> : icon && <Icon name={icon} size={16} />}{children}</button>;
-}
 export const Spinner = () => <div className="loading" role="status"><span className="spin" /> Loading…</div>;
 export const Notice = ({ tone = 'info', children, action }: { tone?: 'info' | 'warn' | 'bad' | 'good'; children: ReactNode; action?: ReactNode }) => (
   <div className={`notice ${tone}`} role={tone === 'bad' ? 'alert' : undefined}><Icon name={tone === 'good' ? 'check' : tone === 'info' ? 'info' : 'warn'} /><div>{children}</div>{action}</div>
 );
-export function Field({ label, hint, children, inline }: { label: string; hint?: ReactNode; children: ReactNode; inline?: boolean }) {
-  return <label className={inline ? 'field inline' : 'field'}><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
-}
 /** A titled block of the page. `aside` sits at the right of the heading. */
 export const Card = ({ title, sub, aside, children, className = '', id }: { title?: ReactNode; sub?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) => (
   <section className={`card ${className}`} id={id}>
-    {(title || aside) && <header><div>{title && <h2>{title}</h2>}{sub && <p>{sub}</p>}</div>{aside}</header>}
+    {(title || sub || aside) && <header><div>{title && <h2>{title}</h2>}{sub && <p>{sub}</p>}</div>{aside}</header>}
     {children}
   </section>
 );
-export const PageHead = ({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) => (
-  <header className="page-head"><div><h1>{title}</h1>{sub && <p>{sub}</p>}</div>{children}</header>
+/** `help` explains the page: assumptions, rules and limits. It opens in a side panel, because nobody finds it under a list. */
+export function PageHead({ title, sub, help, children }: { title: string; sub?: ReactNode; help?: ReactNode; children?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <header className="page-head">
+      <div><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
+      {(help || children) && <div className="row">{children}{help && <Button kind="ghost" icon="info" onClick={() => setOpen(true)}>How this works</Button>}</div>}
+      {open && <Drawer title="How this works" sub={title} onClose={() => setOpen(false)}><div className="help">{help}</div></Drawer>}
+    </header>
+  );
+}
+
+/** `todo` shows the count as a mark that asks for attention. */
+export interface Tab<T extends string> { id: T; name: string; count?: number; todo?: boolean }
+/** Splits a page that holds more than one list, so every list is the last thing on its tab. The choice is kept in the address as ?tab=; the first tab needs none. */
+export function Tabs<T extends string>({ label, tabs, children }: { label: string; tabs: readonly Tab<T>[]; children: (tab: T) => ReactNode }) {
+  const [page, params] = useRoute();
+  const bar = useRef<HTMLDivElement>(null);
+  const at = Math.max(0, tabs.findIndex((t) => t.id === params.get('tab')));
+  const tab = tabs[at]!.id;
+  const open = (i: number) => go(i ? `${page}?tab=${tabs[i]!.id}` : page);
+  useEffect(() => void bar.current!.children[at]!.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [at]); // newer browsers return a promise here
+  return (
+    <>
+      <div className="tabbar" role="tablist" aria-label={label} ref={bar} onKeyDown={(e) => {
+        const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!step) return;
+        const next = (at + step + tabs.length) % tabs.length;
+        open(next);
+        (bar.current!.children[next] as HTMLElement).focus();
+      }}>
+        {tabs.map((t, i) => (
+          <button key={t.id} role="tab" id={`tab-${t.id}`} aria-selected={i === at} aria-controls="tab-panel" tabIndex={i === at ? 0 : -1} onClick={() => open(i)}>
+            {t.name}{!!t.count && <b className={t.todo ? 'badge' : 'badge plain'}>{t.count.toLocaleString('id-ID')}</b>}
+          </button>
+        ))}
+      </div>
+      <div key={tab} id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="tab-panel">{children(tab)}</div>
+    </>
+  );
+}
+/** Picks one of several lists inside a tab or card. Goes above the list. */
+export const Views = <T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string, number?])[]; onChange: (v: T) => void }) => (
+  <div className="row" role="group" aria-label={label}>{options.map(([id, name, n]) => <Chip key={id} aria-pressed={id === value} onClick={() => onChange(id)}>{name}{n !== undefined && <span className="chip-n">{n.toLocaleString('id-ID')}</span>}</Chip>)}</div>
 );
+/** The numbers behind a chart. Goes in the heading of its card; the table opens in a side panel and pushes nothing down. `children` can take a function that closes it. */
+export function AsTable({ title, children }: { title: string; children: ReactNode | ((close: () => void) => ReactNode) }) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return <><Button onClick={() => setOpen(true)}>Show as a table</Button>{open && <Drawer title={title} onClose={close}>{typeof children === 'function' ? children(close) : children}</Drawer>}</>;
+}
 export const Stat = ({ label, value, note, big }: { label: ReactNode; value: ReactNode; note?: ReactNode; big?: boolean }) => (
   <div className={big ? 'stat big' : 'stat'}><span>{label}</span><b>{value}</b>{note && <small>{note}</small>}</div>
 );
@@ -60,7 +93,7 @@ export function Dialog({ title, sub, onClose, children, className = 'modal' }: {
     return () => d.close();
   }, []);
   return (
-    <dialog ref={ref} className={className} aria-labelledby={id} onCancel={(e) => (e.preventDefault(), onClose())} onMouseDown={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} className={className} aria-labelledby={id} onCancel={(e) => (e.stopPropagation(), e.preventDefault(), onClose())} onMouseDown={(e) => e.target === ref.current && onClose()}>
       <div className="dialog-body">
         <header><div><h2 id={id}>{title}</h2>{sub && <p>{sub}</p>}</div><Button kind="ghost" icon="close" aria-label="Close" onClick={onClose} /></header>
         {children}
@@ -69,14 +102,14 @@ export function Dialog({ title, sub, onClose, children, className = 'modal' }: {
   );
 }
 
-export function CategorySelect({ value, onChange, label = 'Category', none = 'Needs a category', disabled }: { value: string | null; onChange: (id: string | null) => void; label?: string; none?: string; disabled?: boolean }) {
+const GROUPS = [['income', 'Income'], ['expense', 'Spending'], ['debt', 'Debt'], ['savings', 'Savings'], ['fees', 'Fees & interest']] as const;
+/** All categories in groups. `none` is the empty choice; `options` adds others before the groups. */
+export function CategorySelect({ value, onChange, label = 'Category', none = 'Needs a category', options = [] }: { value: string | null; onChange: (id: string | null) => void; label?: string; none?: string; options?: [string, string][] }) {
   const { state } = useApp();
-  const groups = [['income', 'Income'], ['expense', 'Spending'], ['debt', 'Debt'], ['savings', 'Savings'], ['fees', 'Fees & interest']] as const;
   return (
-    <select aria-label={label} value={value ?? ''} disabled={disabled} className={value ? 'category' : 'category todo'} onChange={(e) => onChange(e.target.value || null)}>
-      <option value="">{none}</option>
-      {groups.map(([kind, name]) => <optgroup key={kind} label={name}>{state.categories.filter((c) => c.kind === kind).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>)}
-    </select>
+    <Select aria-label={label} value={value ?? ''} onChange={(id) => onChange(id || null)} options={[['', none], ...options]}>
+      {GROUPS.map(([kind, name]) => <optgroup key={kind} label={name}>{state.categories.filter((c) => c.kind === kind).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>)}
+    </Select>
   );
 }
 
@@ -97,22 +130,18 @@ export function Filters({ children }: { children?: ReactNode }) {
   };
   return (
     <div className="filters">
-      <select aria-label="Period" value={presets.some((p) => p[0] === period.preset) ? period.preset : oneMonth ? 'month' : 'custom'} onChange={(e) => {
-        const p = presets.find((x) => x[0] === e.target.value);
+      <Select aria-label="Period" value={presets.some((p) => p[0] === period.preset) ? period.preset : oneMonth ? 'month' : 'custom'} onChange={(id) => {
+        const p = presets.find((x) => x[0] === id);
         if (p) setPeriod({ preset: p[0], ...p[2] });
-        else if (e.target.value === 'month') setPeriod({ preset: 'month', from: monthStart(last), to: monthEnd(last) });
+        else if (id === 'month') setPeriod({ preset: 'month', from: monthStart(last), to: monthEnd(last) });
         else setPeriod({ ...period, preset: 'custom' });
-      }}>
-        {presets.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        <option value="month">One month…</option>
-        <option value="custom">Custom dates…</option>
-      </select>
+      }} options={[...presets.map(([id, name]) => [id, name] as const), ['month', 'One month…'], ['custom', 'Custom dates…']]} />
       {period.preset === 'month' || (oneMonth && period.preset !== 'custom') ? (
-        <span className="stepper"><Button kind="ghost" icon="left" aria-label="Previous month" onClick={() => shift(-1)} /><b>{formatMonth(period.from)}</b><Button kind="ghost" icon="right" aria-label="Next month" disabled={period.to >= monthEnd(last)} onClick={() => shift(1)} /></span>
+        <Stepper unit="month" last={period.to >= monthEnd(last)} onStep={shift}>{formatMonth(period.from)}</Stepper>
       ) : period.preset === 'custom' ? (
         <span className="dates">
-          <input type="date" aria-label="From" value={period.from} max={period.to} onChange={(e) => e.target.value && setPeriod({ ...period, from: e.target.value })} />
-          <input type="date" aria-label="To" value={period.to} min={period.from} onChange={(e) => e.target.value && setPeriod({ ...period, to: e.target.value })} />
+          <Input type="date" aria-label="From" value={period.from} max={period.to} onChange={(e) => e.target.value && setPeriod({ ...period, from: e.target.value })} />
+          <Input type="date" aria-label="To" value={period.to} min={period.from} onChange={(e) => e.target.value && setPeriod({ ...period, to: e.target.value })} />
         </span>
       ) : <span className="muted range">{formatDate(period.from)} to {formatDate(period.to)}</span>}
       <AccountPicker accounts={state.accounts.filter((a) => a.transactions > 0)} chosen={accounts} onChange={setAccounts} />
@@ -136,10 +165,10 @@ function AccountPicker({ accounts, chosen, onChange }: { accounts: { id: number;
   };
   return (
     <details className="picker" ref={ref} onKeyDown={(e) => e.key === 'Escape' && ref.current && (ref.current.open = false)}>
-      <summary>{chosen.length ? (chosen.length === 1 ? accounts.find((a) => a.id === chosen[0])?.name : `${chosen.length} accounts`) : 'All accounts'}</summary>
+      <summary className="control"><span>{chosen.length ? (chosen.length === 1 ? accounts.find((a) => a.id === chosen[0])?.name : `${chosen.length} accounts`) : 'All accounts'}</span><Icon name="open" size={16} /></summary>
       <div>
-        {accounts.map((a) => <label key={a.id}><input type="checkbox" checked={on(a.id)} onChange={() => toggle(a.id)} />{a.name}<button type="button" onClick={() => onChange([a.id])}>only</button></label>)}
-        {chosen.length > 0 && <Button kind="ghost" onClick={() => onChange([])}>Show all accounts</Button>}
+        <Button kind="link" disabled={!chosen.length} onClick={() => onChange([])}>Show all accounts</Button>
+        {accounts.map((a) => <Check key={a.id} checked={on(a.id)} onChange={() => toggle(a.id)}>{a.name}<Button kind="link" small onClick={() => onChange([a.id])}>only</Button></Check>)}
       </div>
     </details>
   );

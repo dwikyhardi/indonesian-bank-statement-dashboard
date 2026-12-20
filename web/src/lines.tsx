@@ -1,6 +1,8 @@
 import { useId, useState } from 'react';
 import { formatIDR, formatShort, mulDiv } from '../../shared/money.ts';
 import { useWidth } from './charts.tsx';
+import { ListEnd, useShown } from './list.tsx';
+import { AsTable } from './ui.tsx';
 
 export interface Series { name: string; color: string; /** A missing value ends the line. */ values: (number | null)[] }
 
@@ -34,7 +36,10 @@ export function Lines({ series, labels, axis = labels, caption, head, height = 2
   const point = (x: number) => setAt(Math.min(labels.length - 1, Math.max(0, Math.round(((x - pad.left) / (w || 1)) * (labels.length - 1)))));
   return (
     <figure className="line-chart">
-      {series.length > 1 && <ul className="legend">{series.map((s) => <li key={s.name}><i style={{ background: s.color }} />{s.name}</li>)}</ul>}
+      <div className="chart-head">
+        {series.length > 1 && <ul className="legend">{series.map((s) => <li key={s.name}><i style={{ background: s.color }} />{s.name}</li>)}</ul>}
+        <AsTable title={caption.replace(/\.$/, '')}><LinesTable {...{ series, labels, head, format }} /></AsTable>
+      </div>
       <div ref={box} className="line-chart-box" style={{ height }}>
         {width > 0 && (
           <svg width={width} height={height} role="img" aria-label={`${caption} Use the arrow keys to read values.`} aria-describedby={id} tabIndex={0}
@@ -65,15 +70,21 @@ export function Lines({ series, labels, axis = labels, caption, head, height = 2
         )}
         <span id={id} className="sr" aria-live="polite">{at === null ? '' : `${labels[at]}: ${series.map((s) => `${s.name} ${s.values[at] == null ? 'none' : format(s.values[at]!)}`).join(', ')}`}</span>
       </div>
-      <details className="as-table">
-        <summary>Show as a table</summary>
-        <div className="scroll" tabIndex={0} role="region" aria-label={caption}>
-          <table>
-            <thead><tr><th>{head}</th>{series.map((s) => <th key={s.name} className="num">{s.name}</th>)}</tr></thead>
-            <tbody>{labels.map((l, i) => <tr key={i}><td>{l}</td>{series.map((s) => <td key={s.name} className="num">{s.values[i] == null ? '–' : format(s.values[i]!)}</td>)}</tr>)}</tbody>
-          </table>
-        </div>
-      </details>
     </figure>
+  );
+}
+
+function LinesTable({ series, labels, head, format }: { series: Series[]; labels: string[]; head: string; format: (sen: number) => string }) {
+  const { rows, end } = useShown(labels, 60);
+  return (
+    <>
+      <div className="scroll">
+        <table>
+          <thead><tr><th scope="col">{head}</th>{series.map((s) => <th key={s.name} scope="col" className="num">{s.name}</th>)}</tr></thead>
+          <tbody>{rows.map((l, i) => <tr key={i}><td>{l}</td>{series.map((s) => <td key={s.name} className="num">{s.values[i] == null ? '–' : format(s.values[i]!)}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+      <ListEnd {...end} />
+    </>
   );
 }

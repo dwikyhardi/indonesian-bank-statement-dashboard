@@ -181,6 +181,9 @@ const UNSORTED = `l.category IS NULL AND NOT EXISTS (SELECT 1 FROM transfers y W
 
 const changed = (db: Db, fn: () => unknown) => tx(db, () => (fn(), matchTransfers(db)));
 
+/** Limit and offset of a list that loads while it is read. */
+const page = (q: URLSearchParams): [number, number] => [Math.min(5000, Math.max(1, int(q.get('limit') ?? 100, 'Limit'))), Math.max(0, int(q.get('offset') ?? 0, 'Offset'))];
+
 const routes: Record<string, (c: Ctx) => unknown> = {
   'GET state': ({ db, mode }) => {
     const span = get<{ first: string | null; last: string | null; n: number }>(db, 'SELECT MIN(date) first, MAX(date) last, COUNT(*) n FROM transactions')!;
@@ -195,7 +198,8 @@ const routes: Record<string, (c: Ctx) => unknown> = {
   'GET flow': ({ db, q }) => buildFlow(db, flowQuery(q)),
   'GET flow/transactions': ({ db, q }) => {
     const ids = flowTransactions(db, flowQuery(q), str(q.get('key'), 'Selection', 400));
-    return all<LedgerRow>(db, `SELECT ${ROW} FROM ${LEDGER} WHERE l.id IN (SELECT value FROM json_each(?)) GROUP BY l.id ORDER BY l.date DESC, l.id DESC`, JSON.stringify(ids));
+    const rows = all<LedgerRow>(db, `SELECT ${ROW} FROM ${LEDGER} WHERE l.id IN (SELECT value FROM json_each(?)) GROUP BY l.id ORDER BY l.date DESC, l.id DESC LIMIT ? OFFSET ?`, JSON.stringify(ids), ...page(q));
+    return { rows, total: new Set(ids).size };
   },
   'GET months': ({ db, q }) => {
     const last = get<{ d: string | null }>(db, 'SELECT MAX(date) d FROM transactions')?.d;
@@ -253,11 +257,9 @@ const routes: Record<string, (c: Ctx) => unknown> = {
     else if (category) add(`l.category = ? AND ${COUNTED}`, category);
     if (q.get('merchant')) add('l.merchant_key = ?', q.get('merchant')!.slice(0, 200));
     if (q.get('import')) add('EXISTS (SELECT 1 FROM import_rows r WHERE r.transaction_id = l.id AND r.import_id = ?)', int(q.get('import'), 'Import'));
-    const limit = Math.min(5000, Math.max(1, int(q.get('limit') ?? 100, 'Limit')));
-    const offset = Math.max(0, int(q.get('offset') ?? 0, 'Offset'));
     const cond = where.join(' AND ');
     const total = get<{ n: number; i: number; o: number }>(db, `SELECT COUNT(*) n, COALESCE(SUM(MAX(l.amount, 0)), 0) i, COALESCE(SUM(MIN(l.amount, 0)), 0) o FROM ledger l WHERE ${cond}`, ...args)!;
-    const rows = all<LedgerRow>(db, `SELECT ${ROW} FROM ${LEDGER} WHERE ${cond} GROUP BY l.id ORDER BY l.date DESC, l.time DESC, l.id DESC LIMIT ? OFFSET ?`, ...args, limit, offset);
+    const rows = all<LedgerRow>(db, `SELECT ${ROW} FROM ${LEDGER} WHERE ${cond} GROUP BY l.id ORDER BY l.date DESC, l.time DESC, l.id DESC LIMIT ? OFFSET ?`, ...args, ...page(q));
     return { rows, total: total.n, moneyIn: total.i, moneyOut: -total.o };
   },
   'POST transactions/category': ({ db, b }) => {

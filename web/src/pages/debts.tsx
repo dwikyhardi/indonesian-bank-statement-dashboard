@@ -4,7 +4,7 @@ import { addMonths, formatDate, formatMonth } from '../../../shared/dates.ts';
 import { formatIDR, mulDiv, parseInput, sum } from '../../../shared/money.ts';
 import { go, useApp, useDb, Welcome } from '../app.tsx';
 import { about, Lines } from '../lines.tsx';
-import { Button, Card, Empty, Field, Money, Notice, PageHead, Spinner, Stale, Stat } from '../ui.tsx';
+import { Button, Card, Empty, Field, Input, Money, MoneyInput, Notice, PageHead, Select, Slider, Spinner, Stale, Stat, Tabs } from '../ui.tsx';
 import './plans.css';
 
 type Debt = DebtInput & { type: string; known: boolean; balanceDate: string | null; ready: boolean };
@@ -37,77 +37,92 @@ export default function Debts() {
   const best = plans.find((p) => p.strategy === 'avalanche');
   // Equal lines would hide each other in the chart, so they are drawn as one.
   const same = best !== undefined && best.series.join() === plans.find((p) => p.strategy === 'snowball')?.series.join();
+  const none = 'No credit card or loan accounts yet. Import a card statement, or add a loan with its balance under Net worth.';
+  // Without a balance the server cannot say whether something is owed, so those debts are missing from the plan too.
+  const left = data.debts.filter((d) => !d.known || (d.balance > 0 && !d.ready));
+  const missing = [left.some((d) => !d.known) && 'balance', left.some((d) => !d.ready) && 'rate and minimum payment'].filter(Boolean).join(', ');
+  const enter = <Button onClick={() => go('debts?tab=owe')}>Enter them</Button>;
   return (
     <div className="page-stack">
-      <PageHead title="Debt payoff" sub="How long your debts would take, and what paying a little more changes. An estimate, not financial advice." />
-      <Card title="What you owe" aside={<Button icon="plus" onClick={() => go('networth')}>Add a loan</Button>}>
-        {data.debts.length ? <ul className="lined">{data.debts.map((d) => <DebtRow key={d.id} debt={d} />)}</ul> : <Empty>No credit card or loan accounts yet. Import a card statement, or add a loan with its balance under Net worth.</Empty>}
-      </Card>
-      {ready.length > 0 && (
-        <Stale when={loading}>
-          <div className="page-stack">
-            {ready.length < owed.length && <Notice tone="warn">{owed.length - ready.length === 1 ? 'One debt is' : `${owed.length - ready.length} debts are`} left out of this plan until you enter the rate and minimum payment.</Notice>}
-            <Card title="Extra payment each month" sub={`On top of the ${formatIDR(sum(ready.map(minimum)))} in minimum payments.`}>
-              <div className="extra">
-                <input type="range" aria-label="Extra payment each month" min={0} max={Math.max(5_000_000_00, extra ?? 0)} step={100_000_00} value={extra ?? 0} aria-valuetext={formatIDR(extra ?? 0)} onChange={(e) => setText(formatIDR(Number(e.target.value), { symbol: false }))} />
-                <input inputMode="decimal" aria-label="Extra payment in rupiah" value={text} onChange={(e) => setText(e.target.value)} aria-invalid={bad} />
-              </div>
-              {bad && <p className="muted">Type an amount like 500.000.</p>}
-            </Card>
-            <Card title="Compare the plans">
-              {base && best && best.months !== null && (
-                <div className="stats" style={{ marginBottom: 18 }}>
-                  <Stat big label="Debt-free with the first plan" value={when(best.months)} note={`in ${length(best.months)}`} />
-                  {base.months !== null && <Stat label="Interest saved against minimum only" value={about(base.interest - best.interest)} note={base.months > best.months ? `${length(base.months - best.months)} sooner` : 'Same end date'} />}
-                </div>
-              )}
+      <PageHead title="Debt payoff" sub="How long your debts would take, and what paying a little more changes. An estimate, not financial advice." help={(
+        <>
+          <h3>Assumptions</h3>
+          <ul>
+            <li>It starts from the latest known balance of each debt{ready.length > 0 && ` (${ready.map((d) => `${d.name}: ${d.balanceDate ? formatDate(d.balanceDate) : 'no date'}`).join(', ')})`}, with the first payment a month from today.</li>
+            <li>The rate you entered stays the same. Interest is added once a month on what is left.</li>
+            <li>Nothing new is bought on the cards, and no late or annual fees are charged.</li>
+            <li>The minimum stays at today’s amount. Real card minimums shrink as the balance falls, which makes “minimum only” slower than shown.</li>
+            <li>With “highest rate first” and “smallest debt first”, the payment of a cleared debt moves on to the next one.</li>
+            <li>This is an estimate to compare options, not financial advice. Your bank’s own figures decide.</li>
+          </ul>
+        </>
+      )} />
+      <Tabs label="Debt payoff" tabs={[{ id: 'plan', name: 'Payoff plan' }, ...(ready.length > 1 ? [{ id: 'ends' as const, name: 'When each debt ends' }] : []), { id: 'owe', name: 'What you owe', count: data.debts.length }]}>
+        {(tab) => tab === 'owe' ? (
+          <Card title="Cards and loans" aside={<Button icon="plus" onClick={() => go('networth')}>Add a loan</Button>}>
+            {data.debts.length ? <ul className="lined">{data.debts.map((d) => <DebtRow key={d.id} debt={d} />)}</ul> : <Empty>{none}</Empty>}
+          </Card>
+        ) : tab === 'ends' ? (
+          <Stale when={loading}>
+            <Card title="Last payment of each debt" sub={`Highest rate first and smallest debt first include ${formatIDR(bad ? 0 : extra)} extra each month.`}>
               <div className="scroll">
                 <table className="plans">
-                  <thead><tr><th>Plan</th><th className="num">Debt-free</th><th className="num">Interest</th></tr></thead>
+                  <thead><tr><th>Debt</th>{plans.map((p) => <th key={p.strategy} className="num">{PLANS[p.strategy].name}</th>)}</tr></thead>
                   <tbody>
-                    {plans.map((p) => (
-                      <tr key={p.strategy}>
-                        <td><b><i className="swatch" style={{ background: PLANS[p.strategy].color }} />{PLANS[p.strategy].name}</b><small>{PLANS[p.strategy].about}</small></td>
-                        <td className="num">{p.months === null ? 'Never' : <>{when(p.months)}<br /><small className="muted">{length(p.months)}</small></>}</td>
-                        <td className="num">{p.months === null ? '–' : about(p.interest)}</td>
-                      </tr>
-                    ))}
+                    {[...ready].sort((a, b) => (month(best, a.id) ?? 1e6) - (month(best, b.id) ?? 1e6)).map((d) => <tr key={d.id}><td>{d.name}</td>{plans.map((p) => { const m = month(p, d.id); return <td key={p.strategy} className="num">{m === null ? 'Never' : when(m)}</td>; })}</tr>)}
                   </tbody>
                 </table>
               </div>
+            </Card>
+          </Stale>
+        ) : !ready.length ? (
+          <Card>
+            <Empty>{!data.debts.length ? none : left.length ? `A plan needs the ${missing} of at least one debt.` : 'Nothing is owed on your cards and loans, so there is nothing to plan.'}</Empty>
+            {left.length > 0 && <div className="row">{enter}</div>}
+          </Card>
+        ) : (
+          <Stale when={loading}>
+            <div className="page-stack">
+              {left.length > 0 && <Notice tone="warn" action={enter}>{left.length === 1 ? 'One debt is' : `${left.length} debts are`} left out of this plan until you enter the {missing}.</Notice>}
+              <Card title="Extra payment each month" sub={`On top of the ${formatIDR(sum(ready.map(minimum)))} in minimum payments.`}>
+                <div className="extra">
+                  <Slider aria-label="Extra payment each month" max={Math.max(5_000_000_00, extra ?? 0)} step={100_000_00} value={extra ?? 0} aria-valuetext={formatIDR(extra ?? 0)} onChange={(e) => setText(formatIDR(Number(e.target.value), { symbol: false }))} />
+                  <MoneyInput aria-label="Extra payment in rupiah" value={text} onChange={(e) => setText(e.target.value)} aria-invalid={bad} />
+                </div>
+                {bad && <Notice tone="bad">Type an amount like 500.000.</Notice>}
+              </Card>
+              {base && best && best.months !== null && (
+                <Card>
+                  <div className="stats">
+                    <Stat big label="Debt-free with highest rate first" value={when(best.months)} note={`in ${length(best.months)}`} />
+                    {base.months !== null && <Stat label="Interest saved against minimum only" value={about(base.interest - best.interest)} note={base.months > best.months ? `${length(base.months - best.months)} sooner` : 'Same end date'} />}
+                  </div>
+                </Card>
+              )}
+              <Card title="What you owe over time">
+                <Lines caption="Total debt at the end of each month for each plan." head="Month" format={about} labels={labels} series={plans.filter((p) => !(same && p.strategy === 'snowball')).map((p) => ({ name: same && p === best ? 'Highest rate or smallest debt first' : PLANS[p.strategy].name, color: PLANS[p.strategy].color, values: labels.map((_, i) => p.series[i] ?? null) }))} />
+              </Card>
               {plans.some((p) => p.months === null) && <Notice tone="bad">“Never” means these payments do not clear the debt: the interest added each month is as large as the payment, or it would take more than 50 years. Raise the extra payment to see an end date.</Notice>}
-              {same && ready.length > 1 && best?.months != null && <p className="muted" style={{ marginTop: 12 }}>With these debts, highest rate first and smallest debt first give the same result.</p>}
-            </Card>
-            <Card title="What you owe over time">
-              <Lines caption="Total debt at the end of each month for each plan." head="Month" format={about} labels={labels} series={plans.filter((p) => !(same && p.strategy === 'snowball')).map((p) => ({ name: same && p === best ? 'Highest rate or smallest debt first' : PLANS[p.strategy].name, color: PLANS[p.strategy].color, values: labels.map((_, i) => p.series[i] ?? null) }))} />
-            </Card>
-            {ready.length > 1 && (
-              <Card title="When each debt ends">
+              <Card title="Compare the plans" sub={same && ready.length > 1 && best.months !== null && 'With these debts, highest rate first and smallest debt first give the same result.'}>
                 <div className="scroll">
                   <table className="plans">
-                    <thead><tr><th>Debt</th>{plans.map((p) => <th key={p.strategy} className="num">{PLANS[p.strategy].name}</th>)}</tr></thead>
+                    <thead><tr><th>Plan</th><th className="num">Debt-free</th><th className="num">Interest</th></tr></thead>
                     <tbody>
-                      {[...ready].sort((a, b) => (month(best, a.id) ?? 1e6) - (month(best, b.id) ?? 1e6)).map((d) => <tr key={d.id}><td>{d.name}</td>{plans.map((p) => { const m = month(p, d.id); return <td key={p.strategy} className="num">{m === null ? 'Never' : when(m)}</td>; })}</tr>)}
+                      {plans.map((p) => (
+                        <tr key={p.strategy}>
+                          <td><b><i className="swatch" style={{ background: PLANS[p.strategy].color }} />{PLANS[p.strategy].name}</b><small>{PLANS[p.strategy].about}</small></td>
+                          <td className="num">{p.months === null ? 'Never' : <>{when(p.months)}<br /><small className="muted">{length(p.months)}</small></>}</td>
+                          <td className="num">{p.months === null ? '–' : about(p.interest)}</td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
               </Card>
-            )}
-          </div>
-        </Stale>
-      )}
-      {ready.length > 0 && (
-        <Card title="Assumptions" className="assume">
-          <ul>
-            <li>It starts from the latest known balance of each debt{` (${ready.map((d) => `${d.name}: ${d.balanceDate ? formatDate(d.balanceDate) : 'no date'}`).join(', ')})`}, with the first payment a month from today.</li>
-            <li>The rate you entered stays the same. Interest is added once a month on what is left.</li>
-            <li>Nothing new is bought on the cards, and no late or annual fees are charged.</li>
-            <li>The minimum stays at today’s amount. Real card minimums shrink as the balance falls, which makes “minimum only” slower than shown.</li>
-            <li>With the first two plans, the payment of a cleared debt moves on to the next one.</li>
-            <li>This is an estimate to compare options, not financial advice. Your bank’s own figures decide.</li>
-          </ul>
-        </Card>
-      )}
+            </div>
+          </Stale>
+        )}
+      </Tabs>
     </div>
   );
 }
@@ -124,8 +139,8 @@ function DebtRow({ debt: d }: { debt: Debt }) {
       </span>
       <span className="cost">{d.known ? <Money value={d.balance} strong /> : <span className="tag todo">Balance unknown</span>}<small>{d.balanceDate ? `on ${formatDate(d.balanceDate)}` : ''}</small></span>
       <span className="acts">
-        {!open && <Button kind="ghost" onClick={() => setOpen(true)}>{d.ready ? 'Change rate and minimum' : 'Enter rate and minimum'}</Button>}
-        {!d.known && <Button kind="ghost" onClick={() => go('networth')}>Enter the balance</Button>}
+        {!open && <Button kind="ghost" small onClick={() => setOpen(true)}>{d.ready ? 'Change rate and minimum' : 'Enter rate and minimum'}</Button>}
+        {!d.known && <Button kind="ghost" small onClick={() => go('networth?tab=owe')}>Enter the balance</Button>}
       </span>
       {open && <Terms debt={d} close={() => setOpen(false)} />}
     </li>
@@ -148,11 +163,11 @@ function Terms({ debt: d, close }: { debt: Debt; close: () => void }) {
     await send('debts/terms', { id: d.id, rateBp, ratePeriod: period, minBp, minAmount }).then(() => (toast(`${d.name} saved`), close()), () => {});
   }
   return (
-    <form className="terms" onSubmit={save}>
+    <form className="form terms" onSubmit={save}>
       <div className="form-row">
-        <Field label="Interest rate, %"><span className="with-unit"><input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="1,75" required /><select aria-label="Rate period" value={period} onChange={(e) => setPeriod(e.target.value as 'month' | 'year')}><option value="month">a month</option><option value="year">a year</option></select></span></Field>
-        <Field label="Minimum, % of balance"><input inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} placeholder="5" /></Field>
-        <Field label="But at least, Rp"><input inputMode="decimal" value={floor} onChange={(e) => setFloor(e.target.value)} placeholder="50.000" /></Field>
+        <Field label="Interest rate"><span className="with-unit"><Input after="%" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="1,75" required /><Select aria-label="Rate period" value={period} onChange={setPeriod} options={[['month', 'a month'], ['year', 'a year']]} /></span></Field>
+        <Field label="Minimum of balance"><Input after="%" inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} placeholder="5" /></Field>
+        <Field label="But at least"><MoneyInput value={floor} onChange={(e) => setFloor(e.target.value)} placeholder="50.000" /></Field>
       </div>
       <p>Both are on your statement or contract. For a loan with a fixed instalment, fill in only the amount. Enter 0 as the rate for an interest-free instalment. For a Syariah card, enter its monthly fee as a percentage of what you owe.</p>
       {error && <Notice tone="bad">{error}</Notice>}
