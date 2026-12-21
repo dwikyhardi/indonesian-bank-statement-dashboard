@@ -3,6 +3,7 @@ import type { LedgerRow } from '../../shared/api.ts';
 import { formatDate } from '../../shared/dates.ts';
 import { formatIDR } from '../../shared/money.ts';
 import { useApp } from './app.tsx';
+import { EntryActions } from './entry.tsx';
 import { SplitEditor, SplitParts, type Part } from './split.tsx';
 import { Button, CategorySelect, Choice, Dialog, Empty, Field, Icon, Input, Money } from './ui.tsx';
 
@@ -70,6 +71,7 @@ function EditTx({ row, onClose }: { row: LedgerRow; onClose: () => void }) {
   return (
     <Dialog title={<Money value={row.amount} sign />} sub={`${formatDate(row.date)}${row.time ? `, ${row.time}` : ''} · ${state.accounts.find((a) => a.id === row.account_id)?.name ?? ''}`} onClose={onClose}>
       <p className="raw">{row.description}</p>
+      <EntryActions row={row} onClose={onClose} />
       <Field label="Merchant" hint="Renames every transaction of this merchant."><Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
       {moved ? (
         <p className="muted">This is a transfer between your own accounts, so it does not count as income or spending.</p>

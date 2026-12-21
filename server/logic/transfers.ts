@@ -1,6 +1,6 @@
 import { diffDays, toDays } from '../../shared/dates.ts';
-import { all, run, type Db } from '../db.ts';
-import { TOPUP } from './merchants.ts';
+import { all, get, getSetting, run, type Db } from '../db.ts';
+import { identify, TOPUP } from './merchants.ts';
 
 interface Leg {
   id: number; account_id: number; type: string; institution: string; date: string; time: string | null;
@@ -29,10 +29,13 @@ const recognised = (l: Leg) => l.hint === 'wallet' || l.hint === 'card-payment' 
  */
 export function matchTransfers(db: Db): void {
   run(db, "DELETE FROM transfers WHERE status IN ('auto','suggested')");
+  moveCash(db);
+  // A withdrawal and the cash it became are paired already, and with nothing else.
   const legs = all<Leg>(db,
     `SELECT t.id, t.account_id, a.type, a.institution, t.date, t.time, t.description, t.amount, t.hint, t.merchant_key
      FROM transactions t JOIN accounts a ON a.id = t.account_id
      WHERE NOT EXISTS (SELECT 1 FROM transfers x WHERE x.status = 'confirmed' AND (x.out_id = t.id OR x.in_id = t.id) AND x.out_id IS NOT NULL AND x.in_id IS NOT NULL)
+       AND t.cash_from IS NULL AND NOT EXISTS (SELECT 1 FROM transactions m WHERE m.cash_from = t.id)
      ORDER BY t.date, t.id`);
   const half = new Map<number, number>(); // confirmed one-sided: leg id → transfer id
   for (const x of all<{ id: number; leg: number }>(db, "SELECT id, COALESCE(out_id, in_id) AS leg FROM transfers WHERE status = 'confirmed' AND (out_id IS NULL OR in_id IS NULL)")) half.set(x.leg, x.id);
@@ -128,6 +131,52 @@ export function matchTransfers(db: Db): void {
     if (l.hint === 'wallet') add.run(o, i, 'auto', 'wallet', l.amount < 0 ? 'Wallet top-up; that wallet is not imported' : 'Wallet top-up that was returned');
     else if (l.hint === 'card-payment') add.run(o, i, 'auto', 'card', l.amount < 0 ? 'Card payment; the matching card entry is not imported' : l.type === 'credit' ? 'Card payment from an account that is not imported' : 'Card payment that was returned');
     else if (l.hint === 'transfer' && !used.has(l.id) && ownNames.has(l.merchant_key)) add.run(o, i, 'suggested', 'own', 'Names the same person as your other own transfers');
+  }
+}
+
+/**
+ * From `cash_since` on, money taken out at an ATM goes into the cash account (`cash_account`), and a cash
+ * deposit comes out of it. It counts as spending once it is spent there, not when it is taken out.
+ */
+const NOT_CASH = 'You said this is not cash in your cash account';
+function moveCash(db: Db) {
+  const setting = getSetting(db, 'cash_account'), since = getSetting(db, 'cash_since');
+  const cash = setting && since ? get<{ id: number }>(db, 'SELECT id FROM accounts a WHERE id = ? AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.account_id = a.id)', Number(setting)) : undefined;
+  // A new account could get the number of the one that is gone.
+  if (setting && !cash) run(db, "DELETE FROM settings WHERE key IN ('cash_account','cash_since')");
+  const mirror = 'SELECT id FROM transactions WHERE cash_from IS NOT NULL';
+  // "Not a transfer" about such cash: the withdrawal stays alone, counts as spending and gets no cash again.
+  for (const side of ['out_id', 'in_id']) run(db, `UPDATE transfers SET ${side} = NULL, reason = ? WHERE status = 'rejected' AND ${side} IN (${mirror})`, NOT_CASH);
+  run(db, `DELETE FROM transfers WHERE (out_id IS NULL OR in_id IS NULL) AND COALESCE(out_id, in_id) IN (${mirror})`);
+  // Not when the user gave the withdrawal a category or split it, paired it with another account, or said that it is spending.
+  const wanted = cash ? all<{ id: number; date: string; time: string | null; amount: number; name: string }>(db,
+    `SELECT t.id, t.date, t.time, t.amount, a.name FROM transactions t JOIN accounts a ON a.id = t.account_id
+     WHERE t.hint = 'cash' AND t.entered = 0 AND t.cash_from IS NULL AND t.account_id <> ? AND t.date >= ?
+       AND t.own_category IS NULL AND NOT EXISTS (SELECT 1 FROM parts p WHERE p.transaction_id = t.id)
+       AND NOT EXISTS (SELECT 1 FROM transfers x LEFT JOIN transactions o ON o.id = IIF(x.out_id = t.id, x.in_id, x.out_id)
+         WHERE t.id IN (x.out_id, x.in_id) AND (x.status = 'rejected' AND x.reason = ? OR x.status = 'confirmed' AND o.id IS NOT NULL AND o.cash_from IS NULL))`, cash.id, since!, NOT_CASH) : [];
+  const keep = new Set(wanted.map((w) => w.id));
+  const have = new Map<number, number>();
+  const gone: number[] = [];
+  for (const m of all<{ id: number; cash_from: number; account_id: number }>(db, 'SELECT id, cash_from, account_id FROM transactions WHERE cash_from IS NOT NULL')) {
+    if (keep.has(m.cash_from) && m.account_id === cash?.id) have.set(m.cash_from, m.id);
+    else gone.push(m.id);
+  }
+  // What the user confirmed stays with the withdrawal; deleting the cash first would take the decision along.
+  for (const side of ['out_id', 'in_id']) run(db, `UPDATE transfers SET ${side} = NULL WHERE ${side} IN (SELECT value FROM json_each(?))`, JSON.stringify(gone));
+  run(db, 'DELETE FROM transactions WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(gone));
+  for (const w of wanted) {
+    let m = have.get(w.id);
+    if (m === undefined) {
+      const text = `Cash ${w.amount < 0 ? 'from' : 'to'} ${w.name}`, who = identify(text, -w.amount);
+      m = Number(run(db, 'INSERT INTO transactions (account_id, date, time, description, canonical, amount, merchant_key, merchant, auto_category, hint, cash_from) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        cash!.id, w.date, w.time, text, text.toLowerCase().replace(/[^a-z0-9]/g, ''), -w.amount, who.key, who.name, who.category, who.hint, w.id).lastInsertRowid);
+    }
+    const [o, i] = w.amount < 0 ? [w.id, m] : [m, w.id];
+    if (get(db, "SELECT 1 FROM transfers WHERE status = 'confirmed' AND out_id = ? AND in_id = ?", o, i)) continue;
+    // "It is my own transfer" said about the withdrawal alone: this cash is its other side.
+    if (!run(db, "UPDATE transfers SET out_id = ?, in_id = ? WHERE status = 'confirmed' AND COALESCE(out_id, in_id) = ? AND (out_id IS NULL OR in_id IS NULL)", o, i, w.id).changes)
+      run(db, "INSERT INTO transfers (out_id, in_id, status, kind, reason) VALUES (?, ?, 'auto', 'own', ?)", o, i, w.amount < 0 ? 'Cash into your cash account' : 'Cash from your cash account');
   }
 }
 

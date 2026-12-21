@@ -5,6 +5,7 @@ import { formatDate } from '../../../shared/dates.ts';
 import { formatIDR } from '../../../shared/money.ts';
 import { chosenMerchant, go, useApp, useDb, useParams, Welcome } from '../app.tsx';
 import { Count, ListEnd, useRows, useShown } from '../list.tsx';
+import { AddEntry } from '../entry.tsx';
 import { TxList } from '../tx.tsx';
 import { Button, Card, CategorySelect, Chip, Empty, Filters, Fold, Icon, Input, Money, Notice, PageHead, Spinner, Stale, Tabs, Views } from '../ui.tsx';
 import './transactions.css';
@@ -12,10 +13,11 @@ import './transactions.css';
 export default function Transactions() {
   const { state } = useApp();
   const params = useParams();
-  if (!state.n) return <Welcome />;
+  // Cash can be the first thing anyone adds, so the button is there before any statement is.
+  if (!state.n) return <><PageHead title="Transactions"><AddEntry /></PageHead><Welcome /></>;
   return (
     <>
-      <PageHead title="Transactions" help={HELP} />
+      <PageHead title="Transactions" help={HELP}><AddEntry /></PageHead>
       <Tabs label="Transactions" tabs={[{ id: 'all', name: 'All' }, { id: 'needs', name: 'Needs a category', count: state.needs, todo: true }, { id: 'transfers', name: 'Transfers', count: state.suggested, todo: true }]}>
         {(tab) => tab === 'all' ? <All key={params.toString()} params={params} /> : tab === 'needs' ? <Needs /> : <Transfers />}
       </Tabs>
@@ -25,6 +27,10 @@ export default function Transactions() {
 
 const HELP = (
   <>
+    <h3>Entries you add</h3>
+    <p>Add entry is for money no statement shows, such as cash. Entries go only into accounts without statements, so they never mix with what a statement says.</p>
+    <p>Once a cash account is set up, ATM withdrawals from its start day move into it and stop counting as spending. What you add there counts instead. Count my cash adds the difference between what you have and what the app expects.</p>
+    <p>To count a withdrawal as spending after all, open it and choose Not my own transfer.</p>
     <h3>Splitting a transaction</h3>
     <p>Open a transaction and choose Split to spread it over several categories, for example one supermarket bill for groceries and household things. The parts must add up to the whole amount.</p>
   </>

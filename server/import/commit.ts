@@ -1,6 +1,6 @@
 import { addDays } from '../../shared/dates.ts';
 import { sum } from '../../shared/money.ts';
-import { all, get, run, tx, type Db } from '../db.ts';
+import { all, get, getSetting, run, tx, type Db } from '../db.ts';
 import { identify } from '../logic/merchants.ts';
 import { matchTransfers } from '../logic/transfers.ts';
 import { ImportError, type Statement, type StatementRow } from './types.ts';
@@ -22,6 +22,11 @@ interface Existing { id: number; date: string; amount: number; canonical: string
  * identical purchases on one day stay two.
  */
 export function plan(db: Db, accountId: number | null, s: Statement): PlannedRow[] {
+  // Typed entries would be matched as duplicates and break the balance check, so the two never share an account.
+  if (accountId !== null && getSetting(db, 'cash_account') === String(accountId))
+    throw new ImportError('cash-account', 'This is your cash account, so it takes no statements. Choose another account.');
+  if (accountId !== null && get(db, 'SELECT 1 FROM transactions WHERE account_id = ? AND (entered = 1 OR cash_from IS NOT NULL)', accountId))
+    throw new ImportError('typed', 'This account has entries you typed, so it takes no statements. Choose another account, or delete those entries first.');
   const dates = s.rows.map((r) => r.date).sort();
   if (accountId === null || !dates.length) return s.rows.map((r) => ({ ...r, status: 'new', match: null }));
 
@@ -137,7 +142,7 @@ export function undoImport(db: Db, importId: number): number {
   return tx(db, () => {
     const removed = removeTransactions(db,
       `id IN (SELECT transaction_id FROM import_rows WHERE import_id = ?)
-         AND NOT EXISTS (SELECT 1 FROM import_rows r WHERE r.transaction_id = transactions.id AND r.import_id <> ?)`, importId, importId);
+         AND NOT EXISTS (SELECT 1 FROM import_rows r WHERE r.transaction_id = transactions.id AND r.import_id <> ?) AND entered = 0`, importId, importId);
     run(db, 'DELETE FROM imports WHERE id = ?', importId);
     matchTransfers(db);
     return removed;

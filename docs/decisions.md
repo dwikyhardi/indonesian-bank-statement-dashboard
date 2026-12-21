@@ -72,6 +72,14 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
 - **A split payment counts through its parts**, one row each in the view `entries`. An applied transfer wins
   over a split, and the transaction's own category waits unchanged under it. The CSV export has one line per
   part, marked "1 of 2".
+- **Cash counts as spending when it is spent, not when it is taken out.** From the day the cash account
+  starts, each ATM withdrawal or cash deposit gets a matching row there, paired as an own transfer. Saying
+  "Not my own transfer" puts the withdrawal back into spending for good. "Count my cash" adds the difference
+  between what the user has and what the app expects, so nobody has to type every purchase. Moving
+  withdrawals cannot be stopped while the cash account has entries from its start on: the withdrawals would
+  count as spending next to the entries. Deleting the cash account stops it.
+- **Entries typed by hand go only into accounts without statements.** In an account with statements they
+  would be matched as duplicates and break the balance check, so such an account refuses a statement.
 - **Interest rates and minimum payments are typed by the user.** The importers do not read them, and
   the debt plans are not shown until they are there.
 

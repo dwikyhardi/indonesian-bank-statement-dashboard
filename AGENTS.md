@@ -36,6 +36,8 @@ not repeat them.
   not add up money on their own.
 - A split transaction counts through its parts. Anything that adds up by category reads the view
   `entries`, not `ledger`.
+- Entries typed by hand go only into accounts without statements, so they never meet the import or its
+  balance check.
 - The user's corrections always win over rules, also after the rules change.
 
 ## Commands
