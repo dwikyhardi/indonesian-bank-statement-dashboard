@@ -131,5 +131,43 @@ nothing opens an encrypted backup whose password is lost.
 - Numbers are as complete as the statements you import. The forecast is an estimate that starts at
   your latest statement, not today.
 
+## Roadmap
+
+What comes next, in the planned order. Every item keeps the rules in [AGENTS.md](AGENTS.md): no outside
+requests, amounts in whole sen, and every import still proves itself with its balance check.
+
+### Next
+
+1. **Pending entries.** Note a card or bank purchase before its statement arrives. A pending entry counts
+   in totals and the forecast like any other, but it is never part of an import or its balance check.
+   When a statement row matches it (same account, same amount, a date a few days apart at most), the
+   statement row takes its place and keeps its category and note. A pending entry that no statement shows
+   after its period has closed is listed for review, never dropped: keep it, change it or delete it.
+2. **E-wallet statements.** Read e-wallet exports, so top-ups stop showing as "E-wallets not imported" and
+   the real spending shows. A built-in layout needs one sample statement; tests use made-up rows in its
+   layout.
+3. **Card due dates and minimum payments**, read from the card statement instead of typed, and shown in
+   Forecast. The interest rate too, when the statement prints it.
+4. **Month review.** One page after each import: what changed, unusual charges, price rises, and budgets
+   that were overspent.
+5. **Savings goals.** A target and a date, for example an emergency fund, and whether the forecast
+   reaches it.
+6. **Running it on a small server** over Tailscale, to use it from a phone. The steps in
+   [docs/deploy.md](docs/deploy.md) have not been tried. The bank data then lives on that server's disk,
+   so the disk must be encrypted.
+
+### Smaller fixes
+
+- **Stop moving withdrawals from a date.** Now this is refused while the cash account has entries. An end
+  date would keep the cash before it as it is.
+- **Restore when the data cannot be opened.** The page then only says why, and the steps by hand are
+  above.
+
+### Not planned
+
+- **AI categorising and bank sync.** Both send statements to another service.
+- **More currencies.** Every amount is rupiah in sen; mixing currencies needs exchange rates from outside.
+- **More users.** This is one person's app.
+
 More: [why it works this way](docs/decisions.md) and [running it on a small server](docs/deploy.md),
 which has not been done.
