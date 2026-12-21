@@ -3,6 +3,7 @@ import { addMonths, formatDate, formatMonth, monthEnd, monthStart } from '../../
 import { formatIDR, formatShort, parseInput, sum } from '../../../shared/money.ts';
 import { chosenMerchant, useApp, useDb, Welcome } from '../app.tsx';
 import { AsTable, Button, Card, Dialog, Empty, Field, Filters, Icon, Money, MoneyInput, Notice, PageHead, Select, Spinner, Stale, Stat, Stepper, Tabs } from '../ui.tsx';
+import { Trends } from './trends.tsx';
 import './spending.css';
 
 interface Category { id: string; name: string; kind: 'expense' | 'fees' | 'todo'; value: number; before: number; budget: number | null; merchants: { key: string; name: string; value: number; count: number }[] }
@@ -13,9 +14,19 @@ export default function Spending() {
   if (!state.n) return <Welcome />;
   return (
     <>
-      <PageHead title="Spending & budgets" />
-      <Tabs label="Spending and budgets" tabs={[{ id: 'categories', name: 'Categories' }, { id: 'budgets', name: 'Budgets' }]}>
-        {(tab) => <><Filters />{tab === 'budgets' ? <Budgets /> : <Categories />}</>}
+      <PageHead title="Spending & budgets" help={(
+        <>
+          <h3>Trends</h3>
+          <ul>
+            <li>The last 12 months, up to the month of your newest transaction and not up to today, because statements arrive late. The amounts of a month are the same as on the Categories tab for that month.</li>
+            <li>A month is partial when your statements start after its first day or end before its last day. It is drawn lighter and marked as partial, and it is left out of the average and the trend, so a short month never reads as a drop.</li>
+            <li>The trend compares the last 3 full months with the 3 full months before them. It says rising or falling when the change is at least 15% and at least Rp100.000 a month; anything smaller is steady. With fewer than 6 full months there is no trend yet.</li>
+            <li>Each row has its own scale, so it shows the shape of one category. Compare categories by their average a month.</li>
+          </ul>
+        </>
+      )} />
+      <Tabs label="Spending and budgets" tabs={[{ id: 'categories', name: 'Categories' }, { id: 'budgets', name: 'Budgets' }, { id: 'trends', name: 'Trends' }]}>
+        {(tab) => tab === 'trends' ? <Trends /> : <><Filters />{tab === 'budgets' ? <Budgets /> : <Categories />}</>}
       </Tabs>
     </>
   );

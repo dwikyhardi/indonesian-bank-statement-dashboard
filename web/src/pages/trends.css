@@ -1,0 +1,25 @@
+.trend-row { position: relative; }
+.cat.trend { grid-template-columns: 190px minmax(0, 1fr) 250px; }
+.spark { display: block; min-width: 0; }
+.spark svg { display: block; }
+.spark .base { stroke: var(--axis); }
+.trend-sum { display: grid; text-align: right; font-size: 14px; color: var(--ink-2); line-height: 1.35; }
+.trend-sum b { color: var(--ink); font-weight: 550; }
+
+/* One hue; a partial month is lighter, and named in words wherever its number is. */
+.trend-bar { fill: var(--accent); }
+.trend-bar.partial { fill-opacity: 0.45; }
+.trend-bar.hot { stroke: var(--ink); stroke-width: 1.5; }
+.trend-why { font-size: 14px; }
+.trend-col { outline: none; }
+.trend-col .band { fill: transparent; }
+.trend-col:hover .band, .trend-col:focus-visible .band { fill: var(--sunken); }
+.trend-col:focus-visible .band { stroke: var(--accent); stroke-width: 2; }
+.trend-table :is(td, th) { padding-inline: 6px; }
+.trend-table tbody th { color: var(--ink); font-weight: 400; white-space: normal; min-width: 130px; }
+.trend-table td { white-space: nowrap; }
+
+@media (max-width: 820px) {
+  .cat.trend { grid-template-columns: minmax(0, 1fr) auto; }
+  .spark { grid-column: 1 / -1; grid-row: 2; }
+}

@@ -28,3 +28,9 @@ export function ticks(max: number): number[] {
   const step = [1, 2, 5, 10].find((m) => m * power >= raw)! * power;
   return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step);
 }
+
+/** A column with a rounded top, flat on the baseline. */
+export function column(x: number, top: number, w: number, base: number) {
+  const r = Math.min(4, w / 2, base - top);
+  return `M${x},${base}V${top + r}Q${x},${top} ${x + r},${top}H${x + w - r}Q${x + w},${top} ${x + w},${top + r}V${base}Z`;
+}

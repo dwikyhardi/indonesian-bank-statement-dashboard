@@ -25,6 +25,7 @@ import { backupRoutes } from './routes/backup.ts';
 import { cashRoutes } from './routes/cash.ts';
 import { categoryRoutes } from './routes/categories.ts';
 import { PARTS, splitRoutes } from './routes/split.ts';
+import { trendRoutes } from './routes/trends.ts';
 
 export { UserError } from './input.ts';
 export { closeAll } from './databases.ts';
@@ -115,7 +116,7 @@ export async function api(method: string, route: string, q: URLSearchParams, bod
 
 
 const routes: Routes = {
-  ...splitRoutes, ...categoryRoutes, ...cashRoutes, ...backupRoutes,
+  ...splitRoutes, ...categoryRoutes, ...cashRoutes, ...backupRoutes, ...trendRoutes,
   'GET state': ({ db, mode }) => {
     const span = get<{ first: string | null; last: string | null; n: number }>(db, 'SELECT MIN(date) first, MAX(date) last, COUNT(*) n FROM transactions')!;
     return {

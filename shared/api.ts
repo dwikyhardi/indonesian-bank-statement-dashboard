@@ -57,3 +57,20 @@ export interface Forecast {
   accounts: string[]; unknownAccounts: string[];
 }
 
+/** Spending per category, month by month; see `server/logic/trends.ts`. */
+export interface TrendMonth { month: ISODate; from: ISODate; to: ISODate; partial: boolean }
+export interface Trend {
+  word: 'rising' | 'falling' | 'steady';
+  /** Average a month of the last 3 full months, of the 3 full months before them, and the change between them. */
+  recent: number; before: number; change: number;
+}
+export interface CategoryTrend {
+  id: string; name: string; kind: 'expense' | 'fees' | 'todo';
+  /** One per month in `months`, 0 for a month without spending. */
+  values: number[]; total: number;
+  /** Of the full months only; null when there is none. */
+  average: number | null;
+  /** Null with fewer than `TREND_MONTHS` full months. */
+  trend: Trend | null;
+}
+export interface Trends { months: TrendMonth[]; full: number; categories: CategoryTrend[] }

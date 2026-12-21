@@ -3,7 +3,7 @@ import type { Flow, FlowTotals, LedgerRow } from '../../../shared/api.ts';
 import { formatDate, formatMonth, monthEnd } from '../../../shared/dates.ts';
 import { formatIDR, formatShort } from '../../../shared/money.ts';
 import { useApp, useDb, Welcome } from '../app.tsx';
-import { Tip, ticks, useWidth } from '../charts.tsx';
+import { column, Tip, ticks, useWidth } from '../charts.tsx';
 import { Count, ListEnd, useRows } from '../list.tsx';
 import { Sankey, SankeyTable, shareOf, type Pick } from '../sankey.tsx';
 import { TxList } from '../tx.tsx';
@@ -172,10 +172,4 @@ function MonthTable({ list, onChoose }: { list: Month[]; onChoose: (m: Month) =>
       <tbody>{[...list].reverse().map((m) => <tr key={m.month}><td><Button kind="text" onClick={() => onChoose(m)}>{formatMonth(m.month)}</Button></td><td className="num">{formatIDR(m.income)}</td><td className="num">{formatIDR(m.spending + m.fees)}</td><td className="num">{formatIDR(m.debt)}</td><td className="num">{formatIDR(leftOver(m))}</td></tr>)}</tbody>
     </table></div>
   );
-}
-
-/** A column with a rounded top, flat on the baseline. */
-function column(x: number, top: number, w: number, base: number) {
-  const r = Math.min(4, w / 2, base - top);
-  return `M${x},${base}V${top + r}Q${x},${top} ${x + r},${top}H${x + w - r}Q${x + w},${top} ${x + w},${top + r}V${base}Z`;
 }

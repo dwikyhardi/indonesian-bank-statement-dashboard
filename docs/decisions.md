@@ -86,6 +86,10 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   count as spending next to the entries. Deleting the cash account stops it.
 - **Entries typed by hand go only into accounts without statements.** In an account with statements they
   would be matched as duplicates and break the balance check, so such an account refuses a statement.
+- **Trends cover 12 months up to the newest transaction of the chosen accounts.** A month without data at
+  its start or end is partial: drawn lighter and left out of the average and the trend. The trend compares the
+  last 3 full months with the 3 before: rising or falling at 15% and at least Rp100.000 a month, otherwise
+  steady. Under 6 full months there is no trend.
 - **Interest rates and minimum payments are typed by the user.** The importers do not read them, and
   the debt plans are not shown until they are there.
 
