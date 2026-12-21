@@ -31,8 +31,9 @@ export interface FoundRecurring extends Recurring { account_id: number; ids: num
  * The search works per merchant and, when one merchant bills several things, per similar amount.
  */
 export function findRecurring(db: Db): FoundRecurring[] {
+  // A split payment is sorted into subscriptions or bills by its largest part.
   const rows = all<{ id: number; key: string; name: string; category: string | null; account_id: number; date: string; amount: number }>(db,
-    `SELECT l.id, l.merchant_key AS key, l.merchant AS name, l.category, l.account_id, l.date, l.amount FROM ledger l
+    `SELECT l.id, l.merchant_key AS key, l.merchant AS name, COALESCE(l.category, (SELECT p.category_id FROM parts p WHERE p.transaction_id = l.id ORDER BY ABS(p.amount) DESC, p.id LIMIT 1)) AS category, l.account_id, l.date, l.amount FROM ledger l
      WHERE l.instalment_no IS NULL AND COALESCE(l.hint, '') NOT IN ('fee','interest','cash','card-payment','wallet')
        AND NOT EXISTS (SELECT 1 FROM transfers x WHERE x.status IN ('auto','confirmed') AND (x.out_id = l.id OR x.in_id = l.id))
      ORDER BY l.date`);

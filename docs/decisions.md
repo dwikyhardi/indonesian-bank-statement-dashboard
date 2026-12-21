@@ -69,6 +69,9 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   counts for the whole merchant.
 - **An instalment plan is followed by its number and month, not by its amount**, because the first
   payment often differs. A plan that is overdue in the account's own statements is dropped.
+- **A split payment counts through its parts**, one row each in the view `entries`. An applied transfer wins
+  over a split, and the transaction's own category waits unchanged under it. The CSV export has one line per
+  part, marked "1 of 2".
 - **Interest rates and minimum payments are typed by the user.** The importers do not read them, and
   the debt plans are not shown until they are there.
 

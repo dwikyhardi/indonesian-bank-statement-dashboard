@@ -15,13 +15,20 @@ export default function Transactions() {
   if (!state.n) return <Welcome />;
   return (
     <>
-      <PageHead title="Transactions" />
+      <PageHead title="Transactions" help={HELP} />
       <Tabs label="Transactions" tabs={[{ id: 'all', name: 'All' }, { id: 'needs', name: 'Needs a category', count: state.needs, todo: true }, { id: 'transfers', name: 'Transfers', count: state.suggested, todo: true }]}>
         {(tab) => tab === 'all' ? <All key={params.toString()} params={params} /> : tab === 'needs' ? <Needs /> : <Transfers />}
       </Tabs>
     </>
   );
 }
+
+const HELP = (
+  <>
+    <h3>Splitting a transaction</h3>
+    <p>Open a transaction and choose Split to spread it over several categories, for example one supermarket bill for groceries and household things. The parts must add up to the whole amount.</p>
+  </>
+);
 
 function All({ params }: { params: URLSearchParams }) {
   const { filter } = useApp();

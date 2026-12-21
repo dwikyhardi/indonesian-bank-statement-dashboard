@@ -34,6 +34,8 @@ not repeat them.
 - Importing a statement twice adds nothing. Two equal purchases on one day are both kept.
 - Totals are calculated on the server, in `server/logic/` and `server/api.ts`. Pages show them and do
   not add up money on their own.
+- A split transaction counts through its parts. Anything that adds up by category reads the view
+  `entries`, not `ledger`.
 - The user's corrections always win over rules, also after the rules change.
 
 ## Commands

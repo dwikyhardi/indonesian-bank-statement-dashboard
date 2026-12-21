@@ -1,0 +1,7 @@
+.split { display: grid; gap: 12px; }
+.split-head { justify-content: space-between; }
+.split-head > b { flex: 1 1 100%; font-weight: 600; }
+.split-rows > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.split-rows .split-note { grid-column: 1 / 3; }
+.split-parts > span { flex: 1 1 200px; display: grid; }
+.split-parts small { color: var(--ink-2); }

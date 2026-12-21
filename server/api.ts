@@ -22,6 +22,7 @@ import { findInstalments, findRecurring } from './logic/recurring.ts';
 import { dataDir, ensureDataDir } from './paths.ts';
 import { accountList, amountOf, categoryOf, changed, COUNTED, date, flowQuery, int, LEDGER, oneOf, page, remember, ROW, str, TYPES, UNSORTED, UserError, type Body, type Ctx, type Mode, type Routes } from './input.ts';
 import { categoryRoutes } from './routes/categories.ts';
+import { PARTS, splitRoutes } from './routes/split.ts';
 
 export { UserError } from './input.ts';
 export { closeAll } from './databases.ts';
@@ -112,7 +113,7 @@ export async function api(method: string, route: string, q: URLSearchParams, bod
 
 
 const routes: Routes = {
-  ...categoryRoutes,
+  ...splitRoutes, ...categoryRoutes,
   'GET state': ({ db, mode }) => {
     const span = get<{ first: string | null; last: string | null; n: number }>(db, 'SELECT MIN(date) first, MAX(date) last, COUNT(*) n FROM transactions')!;
     return {
@@ -125,8 +126,12 @@ const routes: Routes = {
 
   'GET flow': ({ db, q }) => buildFlow(db, flowQuery(q)),
   'GET flow/transactions': ({ db, q }) => {
-    const ids = flowTransactions(db, flowQuery(q), str(q.get('key'), 'Selection', 400));
-    const rows = all<LedgerRow>(db, `SELECT ${ROW} FROM ${LEDGER} WHERE l.id IN (SELECT value FROM json_each(?)) GROUP BY l.id ORDER BY l.date DESC, l.id DESC LIMIT ? OFFSET ?`, JSON.stringify(ids), ...page(q));
+    const key = str(q.get('key'), 'Selection', 400);
+    const ids = flowTransactions(db, flowQuery(q), key);
+    // A split row shows the part of the category chosen, as the transaction list does.
+    const one = /(?:^|>)[cs]:(\w+)/.exec(key)?.[1];
+    const [here, hereArgs] = one && categoryMap(db).has(one) ? ['(SELECT SUM(p.amount) FROM parts p WHERE p.transaction_id = l.id AND p.category_id = ?)', [one]] : ['NULL', []];
+    const rows = all<LedgerRow>(db, `SELECT ${ROW}, ${PARTS}, ${here} AS here FROM ${LEDGER} WHERE l.id IN (SELECT value FROM json_each(?)) GROUP BY l.id ORDER BY l.date DESC, l.id DESC LIMIT ? OFFSET ?`, ...hereArgs, JSON.stringify(ids), ...page(q));
     return { rows, total: new Set(ids).size };
   },
   'GET months': ({ db, q }) => {
@@ -180,20 +185,26 @@ const routes: Routes = {
       add(`(l.description LIKE ? ESCAPE '\\' OR l.merchant LIKE ? ESCAPE '\\' OR l.note LIKE ? ESCAPE '\\'${/^\d{3,13}$/.test(digits) ? ' OR ABS(l.amount) = ?' : ''})`, like, like, like, ...(/^\d{3,13}$/.test(digits) ? [Number(digits) * 100] : []));
     }
     const category = q.get('category');
-    if (category === 'none') add(`l.category IS NULL AND ${COUNTED}`);
+    const one = category && category !== 'none' && category !== 'transfer' ? category : null;
+    if (category === 'none') add(`l.category IS NULL AND NOT l.split AND ${COUNTED}`);
     else if (category === 'transfer') add(`NOT ${COUNTED}`);
-    else if (category) add(`l.category = ? AND ${COUNTED}`, category);
+    else if (one) add(`(l.category = ? OR EXISTS (SELECT 1 FROM parts p WHERE p.transaction_id = l.id AND p.category_id = ?)) AND ${COUNTED}`, one, one);
     if (q.get('merchant')) add('l.merchant_key = ?', q.get('merchant')!.slice(0, 200));
     if (q.get('import')) add('EXISTS (SELECT 1 FROM import_rows r WHERE r.transaction_id = l.id AND r.import_id = ?)', int(q.get('import'), 'Import'));
     const cond = where.join(' AND ');
-    const total = get<{ n: number; i: number; o: number }>(db, `SELECT COUNT(*) n, COALESCE(SUM(MAX(l.amount, 0)), 0) i, COALESCE(SUM(MIN(l.amount, 0)), 0) o FROM ledger l WHERE ${cond}`, ...args)!;
-    const rows = all<LedgerRow>(db, `SELECT ${ROW} FROM ${LEDGER} WHERE ${cond} GROUP BY l.id ORDER BY l.date DESC, l.time DESC, l.id DESC LIMIT ? OFFSET ?`, ...args, ...page(q));
+    // In one category, a split transaction counts with its parts in that category only.
+    const here = one ? '(SELECT SUM(p.amount) FROM parts p WHERE p.transaction_id = l.id AND p.category_id = ?)' : 'NULL';
+    const hereArgs = one ? [one] : [];
+    const total = get<{ n: number; i: number; o: number }>(db, `SELECT COUNT(*) n, COALESCE(SUM(MAX(a, 0)), 0) i, COALESCE(SUM(MIN(a, 0)), 0) o FROM (SELECT COALESCE(${here}, l.amount) a FROM ledger l WHERE ${cond})`, ...hereArgs, ...args)!;
+    const rows = all<LedgerRow>(db, `SELECT ${ROW}, ${PARTS}, ${here} AS here FROM ${LEDGER} WHERE ${cond} GROUP BY l.id ORDER BY l.date DESC, l.time DESC, l.id DESC LIMIT ? OFFSET ?`, ...hereArgs, ...args, ...page(q));
     return { rows, total: total.n, moneyIn: total.i, moneyOut: -total.o };
   },
   'POST transactions/category': ({ db, b }) => {
     const id = int(b.id, 'Transaction'), category = categoryOf(db, b.category);
     const t = get<{ merchant_key: string }>(db, 'SELECT merchant_key FROM transactions WHERE id = ?', id);
     if (!t) throw new UserError('That transaction no longer exists.', 404);
+    // Its own category is kept for when the split is removed.
+    if (get(db, 'SELECT 1 FROM parts WHERE transaction_id = ?', id)) throw new UserError('This transaction is split. Change its parts instead.');
     if (oneOf(b.scope, ['once', 'merchant'] as const, 'Scope') === 'once') run(db, 'UPDATE transactions SET own_category = ? WHERE id = ?', category, id);
     else tx(db, () => {
       remember(db, t.merchant_key, category);
@@ -428,12 +439,19 @@ const routes: Routes = {
     const names = new Map(listAccounts(db).map((a) => [a.id, a.name]));
     const category = categoryMap(db);
     const rows = all<LedgerRow>(db, `SELECT ${ROW} FROM ${LEDGER} GROUP BY l.id ORDER BY l.date, l.id`);
+    const parts = Map.groupBy(all<{ transaction_id: number; amount: number; category_id: string; note: string }>(db, 'SELECT transaction_id, amount, category_id, note FROM parts ORDER BY id'), (p) => p.transaction_id);
     // A leading =, +, - or @ would run as a formula when the file is opened in a spreadsheet.
     // Spreadsheets set to Indonesian split on ";", which would put such text at the start of a cell again.
     const cell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/;/g, ',').replace(/"/g, '""')}"`;
     const money = (n: number) => `${n < 0 ? '-' : ''}${Math.trunc(Math.abs(n) / 100)}.${String(Math.abs(n) % 100).padStart(2, '0')}`;
-    const lines = ['date,time,account,amount_idr,merchant,category,transfer,description,note', ...rows.map((r) =>
-      [r.date, r.time ?? '', cell(names.get(r.account_id) ?? ''), money(r.amount), cell(r.merchant), cell(r.category ? category.get(r.category)!.name : ''), r.transfer_status === 'auto' || r.transfer_status === 'confirmed' ? 'yes' : 'no', cell(r.description), cell(r.note)].join(','))];
+    const lines = ['date,time,account,amount_idr,merchant,category,transfer,description,note,part', ...rows.flatMap((r) => {
+      const moved = r.transfer_status === 'auto' || r.transfer_status === 'confirmed';
+      const line = (amount: number, id: string | null, note: string, part = '') =>
+        [r.date, r.time ?? '', cell(names.get(r.account_id) ?? ''), money(amount), cell(r.merchant), cell(id ? category.get(id)!.name : ''), moved ? 'yes' : 'no', cell(r.description), cell(note), part].join(',');
+      // A split transaction is one line per part, numbered "1 of 2". An applied transfer stays whole: it wins over a split.
+      const split = moved ? [] : (parts.get(r.id) ?? []);
+      return split.length ? split.map((p, i) => line(p.amount, p.category_id, [r.note, p.note].filter(Boolean).join(' · '), `${i + 1} of ${split.length}`)) : [line(r.amount, r.category, r.note)];
+    })];
     return new Reply('text/csv; charset=utf-8', `money-export-${mode}-${todayJakarta()}.csv`, Buffer.from('\ufeff' + lines.join('\r\n')));
   },
   'GET backup.db': ({ db, mode }) => {
