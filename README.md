@@ -66,13 +66,22 @@ another folder.
 | `real.db` (with `-wal` and `-shm` while running) | Your accounts, transactions and corrections |
 | `demo.db` | Made-up demo data |
 | `auth.json` | A slow hash of your password, not the password |
+| `real-before-restore-DATE-TIME.db`, `real-before-update.db` | Safety copies from before a restore or an update |
 
 Statement files are read in memory and are not kept.
 
-**Back up**: download a backup in **Settings & data**. It is one complete, unencrypted database file,
-so store it somewhere safe. The CSV and JSON exports are for other programs and cannot be restored.
+**Back up**: make an encrypted backup in **Settings & data**, under **Your data**. It is one complete
+file, locked with a password you choose (AES-256-GCM, with a key from scrypt). The password is not kept
+anywhere: lose it and nobody can open the backup, not even the app. A plain backup is still there for
+other tools, but it is not encrypted, so store it somewhere safe. The CSV and JSON exports are for other
+programs and cannot be restored.
 
-**Restore**: stop the app first, then replace the database and start again:
+**Restore**: choose **Restore a backup** in the same place. The app reads and checks the whole file
+first; a wrong password, a damaged file or a file from a newer version changes nothing. Your data from
+before is kept as `real-before-restore-DATE-TIME.db`, one file per restore. Your password stays the same.
+
+A plain backup can also be restored by hand, for example one larger than 20 MB. Stop the app first,
+then replace the database and start again:
 
 ```sh
 cd ~/.money-dashboard
@@ -84,11 +93,25 @@ chmod 600 real.db
 
 When everything looks right, delete `real-before-restore.db`.
 
-**Forgot the password**: run `npm run password`. Your data stays.
+**If the app cannot open your data**, for example after going back to an older version, it says so on
+every page. An update keeps the data from before it as `real-before-update.db`, and an older version can
+read that copy; it lacks everything changed since the update. To use it, stop the app, then:
+
+```sh
+cd ~/.money-dashboard
+mv real.db real-not-opened.db
+rm -f real.db-wal real.db-shm
+cp real-before-update.db real.db
+```
+
+Or move `real.db` aside the same way and start the app with no data, then restore a backup in the app.
+
+**Forgot the password**: run `npm run password`. Your data stays. This is the sign-in password only:
+nothing opens an encrypted backup whose password is lost.
 
 **Delete everything**: use **Settings & data** in the app, or stop the app and delete
-`~/.money-dashboard`. Backups and exports you downloaded are yours to
-delete, and so is `real-before-restore.db` if you ever restored a backup.
+`~/.money-dashboard`. The app also removes its safety copies, `real-before-restore-…` and
+`real-before-update.db`. Backups and exports you downloaded are yours to delete.
 
 ## Privacy and its limits
 

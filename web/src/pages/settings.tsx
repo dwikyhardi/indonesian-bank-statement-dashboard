@@ -4,8 +4,9 @@ import { formatDate } from '../../../shared/dates.ts';
 import { useApp } from '../app.tsx';
 import { ACCOUNT_TYPES } from '../roles.ts';
 import { Button, Card, Choice, Dialog, Empty, Field, Input, LinkButton, Money, Notice, PageHead, Select, Tabs } from '../ui.tsx';
-import './settings.css';
+import { Backup } from './backup.tsx';
 import { Categories } from './categories.tsx';
+import './settings.css';
 
 const count = (n: number, one: string) => `${n.toLocaleString('id-ID')} ${one}${n === 1 ? '' : 's'}`;
 
@@ -22,7 +23,11 @@ export default function Settings() {
     <div className="settings-page">
       <PageHead title="Settings & data" help={
         <>
-          <h3>Restore a backup of your own data</h3>
+          <h3>Back up and restore</h3>
+          <p>An encrypted backup is everything in one file, locked with a password you choose. The password is not kept anywhere: without it nobody can open the file, not even this app.</p>
+          <p>Restore a backup under Your data. The app checks the whole file first, so a wrong password or a damaged file changes nothing. Your data from before is kept in the data folder as <code>real-before-restore-</code> with the date and time, until Delete everything. Your password stays, and you stay signed in.</p>
+          <h3>Restore a plain backup by hand</h3>
+          <p>This works for plain backups only, such as one larger than 20 MB. An encrypted backup is restored in the app.</p>
           <ol>
             <li>Stop the app.</li>
             <li>In the data folder, delete <code>real.db</code>, <code>real.db-wal</code> and <code>real.db-shm</code>. The last two may not be there.</li>
@@ -46,11 +51,12 @@ export default function Settings() {
           </div>
         ) : (
           <>
-            <Card title={demo ? 'Export and backup of the demo data' : 'Export and backup'}>
+            <Backup />
+            <Card title={demo ? 'Unencrypted files of the demo data' : 'Unencrypted files'}>
               <div className="data">
                 <Notice tone="warn">These files are not encrypted. Anyone who gets one can read every transaction in it, so keep them somewhere private.</Notice>
                 <div className="downloads">
-                  <LinkButton icon="import" href={`/api/${mode}/backup.db`} download>Full backup</LinkButton><p>Everything in one database file, ready to restore.</p>
+                  <LinkButton icon="import" href={`/api/${mode}/backup.db`} download>Plain backup</LinkButton><p>Everything in one database file, without a password. Less safe than the encrypted backup.</p>
                   <LinkButton icon="import" href={`/api/${mode}/export.csv`} download>Transactions as CSV</LinkButton><p>For a spreadsheet: date, account, amount, merchant, category.</p>
                   <LinkButton icon="import" href={`/api/${mode}/export.json`} download>Everything as JSON</LinkButton><p>For other programs. Amounts are in sen, 1/100 rupiah.</p>
                 </div>
@@ -148,7 +154,7 @@ function Erase({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Delete everything?" onClose={onClose}>
       <form className="form" onSubmit={run}>
-        <p>This cannot be undone. It removes your own data from this computer: all accounts, transactions, imports, categories, budgets, debt terms, planned items and saved layouts. The demo data goes too.</p>
+        <p>This cannot be undone. It removes your own data from this computer: all accounts, transactions, imports, categories, budgets, debt terms, planned items and saved layouts, and the safety copies made before a restore or an update. The demo data goes too.</p>
         <p>These stay: your password, and any export or backup you already downloaded. Delete those files yourself if you no longer want them.</p>
         <Field label="Type DELETE to confirm"><Input value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus /></Field>
         <div className="row end"><Button onClick={onClose}>Cancel</Button><Button kind="danger" type="submit" busy={busy} disabled={text !== 'DELETE'}>Delete everything</Button></div>

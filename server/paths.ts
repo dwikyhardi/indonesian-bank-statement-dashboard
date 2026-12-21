@@ -10,7 +10,7 @@ export function ensureDataDir(): string {
   const dir = dataDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
-  // A backup is written here for a moment; a crash could have left one behind.
-  for (const f of fs.readdirSync(dir)) if (/^backup-[0-9a-f]{16}\.db/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
+  // A backup is written here for a moment, also while one is restored and updated; a crash could have left one behind.
+  for (const f of fs.readdirSync(dir)) if (/^backup-[0-9a-f]{16}(-before-update)?\.db/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
   return dir;
 }
