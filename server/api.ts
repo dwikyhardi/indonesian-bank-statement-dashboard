@@ -21,6 +21,7 @@ import { forecast } from './logic/forecast.ts';
 import { findInstalments, findRecurring } from './logic/recurring.ts';
 import { dataDir, ensureDataDir } from './paths.ts';
 import { accountList, amountOf, categoryOf, changed, COUNTED, date, flowQuery, int, LEDGER, oneOf, page, remember, ROW, str, TYPES, UNSORTED, UserError, type Body, type Ctx, type Mode, type Routes } from './input.ts';
+import { categoryRoutes } from './routes/categories.ts';
 
 export { UserError } from './input.ts';
 export { closeAll } from './databases.ts';
@@ -111,6 +112,7 @@ export async function api(method: string, route: string, q: URLSearchParams, bod
 
 
 const routes: Routes = {
+  ...categoryRoutes,
   'GET state': ({ db, mode }) => {
     const span = get<{ first: string | null; last: string | null; n: number }>(db, 'SELECT MIN(date) first, MAX(date) last, COUNT(*) n FROM transactions')!;
     return {

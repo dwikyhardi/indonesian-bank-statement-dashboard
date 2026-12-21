@@ -41,7 +41,7 @@ function All({ params }: { params: URLSearchParams }) {
       {!statement && <Filters />}
       <div className="filters">
         <Input className="search" type="search" aria-label="Search" before={<Icon name="search" size={16} />} placeholder="Search name, text or amount" value={text} onChange={(e) => setText(e.target.value)} />
-        <CategorySelect value={category} onChange={(id) => setCategory(id ?? '')} none="All categories" options={[['none', 'Needs a category'], ['transfer', 'Own transfers']]} />
+        <CategorySelect hidden value={category} onChange={(id) => setCategory(id ?? '')} none="All categories" options={[['none', 'Needs a category'], ['transfer', 'Own transfers']]} />
         {(merchant || statement) && <Button icon="close" onClick={() => go('transactions')}>{merchant ? `Only ${list?.rows[0]?.merchant ?? 'one merchant'}` : 'Only one statement'}</Button>}
       </div>
       {error && <Notice tone="bad" action={<Button onClick={reload}>Try again</Button>}>{error}</Notice>}
@@ -71,6 +71,7 @@ const SHORT: Record<string, string> = { food: 'Food', groceries: 'Groceries', tr
 
 function Needs() {
   const { send, state } = useApp();
+  const name = (c: string) => state.categories.find((x) => x.id === c)?.name ?? c;
   const { data, error } = useDb<Group[]>('needs');
   const all = useDb<{ totals: { spending: number; uncategorised: number } }>(`flow?from=${state.first}&to=${state.last}`);
   // The list keeps its order while it is being worked through, so nothing moves under the pointer.
@@ -123,7 +124,7 @@ function Needs() {
           const choice = done[id(g)];
           const picked = choice && 'category' in choice ? choice.category : null;
           const income = g.received > g.spent;
-          const quick = income ? QUICK.income : g.person ? QUICK.person : QUICK.shop;
+          const quick = (income ? QUICK.income : g.person ? QUICK.person : QUICK.shop).filter((c) => !state.categories.find((x) => x.id === c)?.hidden);
           return (
             <li key={id(g)} className={choice ? 'done' : undefined} aria-busy={busy === id(g)}>
               <div className="needs-who">
@@ -139,14 +140,14 @@ function Needs() {
                 {g.received > 0 && <span className="money in">{formatIDR(g.received)} in</span>}
               </div>
               <div className="needs-pick" role="group" aria-label={`Category for ${g.name}`}>
-                {quick.map((c) => <Chip key={c} aria-pressed={picked === c} onClick={() => choose(g, picked === c ? null : c)}>{SHORT[c] ?? CATEGORY.get(c)!.name}</Chip>)}
+                {quick.map((c) => <Chip key={c} aria-pressed={picked === c} onClick={() => choose(g, picked === c ? null : c)}>{SHORT[c] && name(c) === CATEGORY.get(c)?.name ? SHORT[c] : name(c)}</Chip>)}
                 {g.person && <Chip icon="swap" aria-pressed={!!choice && 'own' in choice} onClick={() => settle(g, async () => {
                   if (choice && 'own' in choice) return clearOwn(g).then(() => null);
                   if (picked) await send('merchants/category', { keys: g.keys, category: null });
                   return { own: (await send<{ transfers: [number | null, number | null][] }>('transfers/mark', { key: g.keys[0] })).transfers };
                 })}>My own transfer</Chip>}
                 <CategorySelect value={picked && !quick.includes(picked) ? picked : null} none="More…" label={`Other category for ${g.name}`} onChange={(c) => c && choose(g, c)} />
-                <span className="needs-state" role="status">{choice && <><Icon name="check" size={15} /> {picked ? CATEGORY.get(picked)!.name : 'Own transfer'} <Button kind="link" small onClick={(e) => {
+                <span className="needs-state" role="status">{choice && <><Icon name="check" size={15} /> {picked ? name(picked) : 'Own transfer'} <Button kind="link" small onClick={(e) => {
                   e.currentTarget.closest('li')!.querySelector<HTMLElement>('.chip')!.focus(); // this button is about to go away
                   void settle(g, async () => (picked ? await send('merchants/category', { keys: g.keys, category: null }) : await clearOwn(g), null));
                 }}>Undo</Button></>}</span>

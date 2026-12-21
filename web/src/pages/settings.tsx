@@ -5,6 +5,7 @@ import { useApp } from '../app.tsx';
 import { ACCOUNT_TYPES } from '../roles.ts';
 import { Button, Card, Choice, Dialog, Empty, Field, Input, LinkButton, Money, Notice, PageHead, Select, Tabs } from '../ui.tsx';
 import './settings.css';
+import { Categories } from './categories.tsx';
 
 const count = (n: number, one: string) => `${n.toLocaleString('id-ID')} ${one}${n === 1 ? '' : 's'}`;
 
@@ -32,8 +33,8 @@ export default function Settings() {
           <p>On this computer only, in the folder <code>.money-dashboard</code> in your home folder, unless the app was started with another <code>MONEY_DATA_DIR</code>. Statement files and PDF passwords are never kept.</p>
         </>
       } />
-      <Tabs label="Settings" tabs={[{ id: 'accounts', name: 'Accounts', count: state.accounts.length }, { id: 'look', name: 'Appearance & demo' }, { id: 'data', name: 'Your data' }]}>
-        {(tab) => tab === 'accounts' ? <Accounts /> : tab === 'look' ? (
+      <Tabs label="Settings" tabs={[{ id: 'accounts', name: 'Accounts', count: state.accounts.length }, { id: 'categories', name: 'Categories' }, { id: 'look', name: 'Appearance & demo' }, { id: 'data', name: 'Your data' }]}>
+        {(tab) => tab === 'accounts' ? <Accounts /> : tab === 'categories' ? <Categories /> : tab === 'look' ? (
           <div className="grid-2">
             <Appearance />
             <Card title="Demo mode" sub="Made-up accounts and transactions in a separate database. Your own data is never mixed in.">

@@ -126,7 +126,7 @@ function Budgets() {
   const [adding, setAdding] = useState(false);
   const name = (id: string) => state.categories.find((c) => c.id === id)?.name ?? id;
   const rows = (data?.budgets ?? []).map((b) => ({ ...b, spent: data!.categories.find((c) => c.id === b.id)?.value ?? 0 })).sort((a, b) => b.spent / b.monthly - a.spent / a.monthly);
-  const free = state.categories.filter((c) => c.kind === 'expense' && !rows.some((r) => r.id === c.id));
+  const free = state.categories.filter((c) => c.kind === 'expense' && !c.hidden && !rows.some((r) => r.id === c.id));
   const longer = period.from < month || period.to > monthEnd(month);
   return (
     <Card title="Monthly budgets"

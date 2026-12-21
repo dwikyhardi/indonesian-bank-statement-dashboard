@@ -76,6 +76,10 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
 
 - **Node 26, its built-in SQLite and plain `node:http`; React and Vite for the pages.** Few packages
   means few updates and little that can leak. It has to fit a small ARM64 server.
+- **Own categories have ids `own_` + 8 hex characters**, because ids appear in addresses and flow keys
+  (`a:1>c:<id>`). Built-in ones can be renamed or hidden, never removed: the merchant rules use them. A kind is
+  fixed once anything uses the category. Removing a used one moves everything to another category of the
+  same kind in one transaction; if both have a budget, the other one's stays.
 - **Rules for merchants and categories are written in code**, from general knowledge of Indonesian
   merchants. They are fast, the same every time, and need no AI. The user's corrections win, and
   follow a merchant when new rules give it another key. A word with two meanings, such as "dana"

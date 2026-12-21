@@ -1,0 +1,14 @@
+/* Nested, because a page's styles stay loaded after leaving it. */
+.category-group {
+  li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 18px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  li:first-child { border-top: 0; padding-top: 0; }
+  li > div { display: grid; min-width: 0; }
+  .name { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  b { font-weight: 550; }
+  small { color: var(--ink-2); }
+  li > .row { gap: 0; flex-wrap: nowrap; }
+  @media (max-width: 820px) {
+    li { grid-template-columns: minmax(0, 1fr); }
+    li > .row { margin-left: -9px; }
+  }
+}

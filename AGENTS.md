@@ -51,7 +51,7 @@ not repeat them.
 | --- | --- |
 | `shared/` | Money, dates, categories, and the types of API replies |
 | `server/main.ts`, `http.ts`, `auth.ts`, `paths.ts` | Start-up, request checks and headers, sign-in, data folder |
-| `server/api.ts` | Data routes |
+| `server/api.ts`, `routes/` | Data routes; `routes/` holds one file per feature (split, categories, cash, backup, trends) |
 | `server/input.ts`, `databases.ts`, `db.ts` | Input checks and shared query parts; the two open databases; the schema and its update steps |
 | `server/import/` | Reading files: `pdf`, `ocr`, `csv`, then `formats` (known banks) or `guess`, `statement` (rows and balance check), `commit` (duplicates, saving) |
 | `server/logic/` | Merchants, transfers, flow, balances, recurring payments, debts, forecast |
