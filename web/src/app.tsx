@@ -1,5 +1,5 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { Category } from '../../shared/categories.ts';
+import type { StoredCategory } from '../../shared/categories.ts';
 import type { Account } from '../../shared/api.ts';
 import { addMonths, monthEnd, monthStart } from '../../shared/dates.ts';
 import { ApiError, request, useLoad, type Mode } from './api.ts';
@@ -18,7 +18,7 @@ const Settings = lazy(() => import('./pages/settings.tsx'));
 
 export interface AppState {
   mode: Mode; today: string; first: string | null; last: string | null; n: number;
-  accounts: Account[]; categories: Category[]; gaps: { accountId: number; after: string; before: string; difference: number }[];
+  accounts: Account[]; categories: StoredCategory[]; gaps: { accountId: number; after: string; before: string; difference: number }[];
   suggested: number; needs: number; mismatches: number;
 }
 export interface Period { preset: string; from: string; to: string }

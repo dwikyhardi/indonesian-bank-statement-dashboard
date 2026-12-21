@@ -1,8 +1,8 @@
-import { CATEGORY, type CategoryKind } from '../../shared/categories.ts';
+import type { CategoryKind } from '../../shared/categories.ts';
 import type { ISODate } from '../../shared/dates.ts';
 import type { Flow, FlowLink, FlowNode, FlowTotals } from '../../shared/api.ts';
 import { assertSen } from '../../shared/money.ts';
-import { all, type Db } from '../db.ts';
+import { all, categoryMap, type Db } from '../db.ts';
 
 export interface FlowQuery {
   from: ISODate;
@@ -31,6 +31,7 @@ const OUTSIDE = {
 /** Everything the Sankey and the overview show comes from here, so their numbers cannot disagree. */
 function draft(db: Db, q: FlowQuery) {
   const accounts = all<{ id: number; name: string; type: string }>(db, 'SELECT id, name, type FROM accounts ORDER BY id');
+  const CATEGORY = categoryMap(db);
   const chosen = new Set(q.accounts?.length ? q.accounts : accounts.map((a) => a.id));
   const d: Draft = { node: new Map(), link: new Map() };
   const node = (id: string, name: string, layer: FlowNode['layer'], kind: FlowNode['kind']) => {
@@ -94,8 +95,8 @@ function draft(db: Db, q: FlowQuery) {
     }
   }
 
-  // 2. Everything else, netted per account, category and merchant.
-  for (const t of all<Entry>(db, 'SELECT id, account_id, amount, category, merchant_key, merchant, hint FROM ledger WHERE date BETWEEN ? AND ? ORDER BY id', q.from, q.to))
+  // 2. Everything else, netted per account, category and merchant. A split transaction counts each part in its own category.
+  for (const t of all<Entry>(db, 'SELECT id, account_id, amount, category, merchant_key, merchant, hint FROM entries WHERE date BETWEEN ? AND ? ORDER BY id, part_id', q.from, q.to))
     if (chosen.has(t.account_id) && !isTransfer.has(t.id)) cell(t.account_id, t.category, t.merchant_key, t.merchant, t.amount, t.id, t.hint === 'refund');
 
   const totals: FlowTotals = { income: 0, uncategorisedIncome: 0, refunds: 0, spending: 0, uncategorised: 0, fees: 0, debt: 0, invested: 0, movedIn: 0, movedOut: 0, saved: 0, drawn: 0, paidDown: 0 };

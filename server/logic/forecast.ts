@@ -64,7 +64,7 @@ export function forecast(db: Db, today: ISODate): Forecast | null {
   const basisFrom = [addDays(start, -BASIS + 1), firstTx].sort().at(-1)!;
   const basisDays = diffDays(start, basisFrom) + 1;
   const usual = all<{ id: number; amount: number; moved: number }>(db,
-    `SELECT l.id, l.amount, x.id IS NOT NULL AS moved FROM ledger l
+    `SELECT l.id, l.amount, x.id IS NOT NULL AS moved FROM entries l
      LEFT JOIN transfers x ON x.status IN ('auto','confirmed') AND l.id IN (x.out_id, x.in_id)
      LEFT JOIN transactions o ON o.id = IIF(x.out_id = l.id, x.in_id, x.out_id)
      WHERE l.account_id IN (${ids}) AND l.date BETWEEN ? AND ? AND l.instalment_no IS NULL AND (o.id IS NULL OR o.account_id NOT IN (${ids}))

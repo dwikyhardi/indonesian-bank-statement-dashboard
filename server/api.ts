@@ -1,11 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CATEGORIES, CATEGORY } from '../shared/categories.ts';
 import type { DebtInput, LedgerRow, Planned } from '../shared/api.ts';
-import { addDays, addMonths, isISO, monthEnd, monthStart, todayJakarta } from '../shared/dates.ts';
-import { all, get, openDb, run, tx, type Db } from './db.ts';
-import { seedDemo, isEmpty } from './demo.ts';
+import { addDays, addMonths, monthEnd, monthStart, todayJakarta } from '../shared/dates.ts';
+import { all, categories, categoryMap, get, run, tx, VERSION } from './db.ts';
+import { closeDb, database, fileOf, onClose } from './databases.ts';
 import { sampleCsv, samplePdf } from './demo-files.ts';
 import { commitImport, findGaps, plan, removeTransactions, undoImport } from './import/commit.ts';
 import { FORMATS } from './import/formats.ts';
@@ -17,19 +16,15 @@ import { scanState } from './import/statement.ts';
 import { ImportError, type Mapping, type Statement, type StatementRow } from './import/types.ts';
 import { listAccounts, netWorth } from './logic/balances.ts';
 import { simulate } from './logic/debt.ts';
-import { buildFlow, flowTransactions, type FlowQuery } from './logic/flow.ts';
+import { buildFlow, flowTransactions } from './logic/flow.ts';
 import { forecast } from './logic/forecast.ts';
 import { findInstalments, findRecurring } from './logic/recurring.ts';
-import { matchTransfers } from './logic/transfers.ts';
 import { dataDir, ensureDataDir } from './paths.ts';
+import { accountList, amountOf, categoryOf, changed, COUNTED, date, flowQuery, int, LEDGER, oneOf, page, remember, ROW, str, TYPES, UNSORTED, UserError, type Body, type Ctx, type Mode, type Routes } from './input.ts';
 
-export class UserError extends Error {
-  status: number;
-  constructor(message: string, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
+export { UserError } from './input.ts';
+export { closeAll } from './databases.ts';
+
 /** A file download instead of JSON. */
 export class Reply {
   type: string; filename: string; body: Buffer;
@@ -40,73 +35,25 @@ export class Reply {
   }
 }
 
-type Mode = 'real' | 'demo';
-type Body = Record<string, unknown>;
-
 // ---- databases -------------------------------------------------------------------------------
 
-const open = new Map<Mode, Db>();
-const fileOf = (mode: Mode) => path.join(dataDir(), `${mode}.db`);
-
-function database(mode: Mode): Db {
-  let db = open.get(mode);
-  if (!db) {
-    db = openDb(fileOf(mode));
-    if (mode === 'demo' && isEmpty(db)) seedDemo(db, todayJakarta());
-    open.set(mode, db);
-  }
-  return db;
-}
-
+/** Removes a database with its safety copies. Downloads the user made stay theirs. */
 function erase(mode: Mode) {
-  open.get(mode)?.close();
-  open.delete(mode);
+  closeDb(mode);
   for (const suffix of ['', '-wal', '-shm', '-journal']) fs.rmSync(fileOf(mode) + suffix, { force: true });
+  for (const f of fs.readdirSync(dataDir())) if (f.startsWith(`${mode}-before-`) && f.endsWith('.db')) fs.rmSync(path.join(dataDir(), f), { force: true });
   ensureDataDir(); // also removes a half-written backup
-  for (const [k, s] of files) if (s.mode === mode) forget(k);
 }
-
-export function closeAll() {
-  for (const db of open.values()) db.close();
-  open.clear();
-}
-
-// ---- input checks ----------------------------------------------------------------------------
-
-const int = (v: unknown, what: string): number => {
-  const n = typeof v === 'string' && v.trim() ? Number(v) : v;
-  if (typeof n !== 'number' || !Number.isSafeInteger(n)) throw new UserError(`${what} is not valid.`);
-  return n;
-};
-const amountOf = (v: unknown, what: string): number => {
-  const n = int(v, what);
-  if (Math.abs(n) > 1e15) throw new UserError(`${what} is too large.`);
-  return n;
-};
-const str = (v: unknown, what: string, max = 200): string => {
-  if (typeof v !== 'string' || !v.trim() || v.length > max) throw new UserError(`${what} is not valid.`);
-  return v.trim();
-};
-const date = (v: unknown, what: string): string => {
-  if (!isISO(v)) throw new UserError(`${what} is not a valid date.`);
-  return v;
-};
-const oneOf = <T extends string>(v: unknown, list: readonly T[], what: string): T => {
-  if (!list.includes(v as T)) throw new UserError(`${what} is not valid.`);
-  return v as T;
-};
-const categoryOf = (v: unknown): string | null => {
-  if (v === null || v === '') return null;
-  if (typeof v !== 'string' || !CATEGORY.has(v)) throw new UserError('That category does not exist.');
-  return v;
-};
-const TYPES = ['bank', 'savings', 'ewallet', 'cash', 'credit', 'loan', 'investment', 'asset'] as const;
 
 // ---- files waiting for confirmation, in memory only --------------------------------------------
 
 interface Waiting { mode: Mode; file: SourceFile; hash: string; timer: NodeJS.Timeout }
 const files = new Map<string, Waiting>();
 const WAIT_MS = 30 * 60_000;
+// A file read against a database that is gone must not be saved into the next one.
+onClose.add((mode) => {
+  for (const [k, s] of files) if (s.mode === mode) forget(k);
+});
 
 function forget(id: string) {
   clearTimeout(files.get(id)?.timer);
@@ -161,34 +108,13 @@ export async function api(method: string, route: string, q: URLSearchParams, bod
   return handler({ db: database(mode), mode, q, b: body ?? {} });
 }
 
-interface Ctx { db: Db; mode: Mode; q: URLSearchParams; b: Body }
 
-const flowQuery = (q: URLSearchParams): FlowQuery => {
-  const from = date(q.get('from'), 'Start date'), to = date(q.get('to'), 'End date');
-  if (from > to) throw new UserError('The start date is after the end date.');
-  const top = (name: string) => (q.has(name) ? Math.min(60, Math.max(1, int(q.get(name), 'Number shown'))) : undefined);
-  return { from, to, accounts: accountList(q), maxCategories: top('categories'), maxMerchants: top('merchants') };
-};
-const accountList = (q: URLSearchParams) => (q.get('accounts') ?? '').split(',').filter(Boolean).map((x) => int(x, 'Account'));
 
-const ROW = `l.id, l.account_id, l.date, l.time, l.description, l.amount, l.merchant, l.merchant_key, l.category, l.category_source, l.note, l.instalment_no, l.instalment_of,
-  x.id AS transfer_id, x.status AS transfer_status, x.kind AS transfer_kind, x.out_id AS transfer_out, x.in_id AS transfer_in`;
-/** An entry can be one half of an applied transfer and also be offered in another pair: the applied one counts. */
-const LEDGER = `ledger l LEFT JOIN transfers x ON x.id = (SELECT y.id FROM transfers y WHERE (y.out_id = l.id OR y.in_id = l.id) AND y.status <> 'rejected' ORDER BY y.status = 'suggested', y.id LIMIT 1)`;
-const COUNTED = `NOT EXISTS (SELECT 1 FROM transfers y WHERE y.status IN ('auto','confirmed') AND (y.out_id = l.id OR y.in_id = l.id))`;
-/** Waits for a category. Possible transfers are asked about under Transfers, not here as well. */
-const UNSORTED = `l.category IS NULL AND NOT EXISTS (SELECT 1 FROM transfers y WHERE y.status <> 'rejected' AND (y.out_id = l.id OR y.in_id = l.id))`;
-
-const changed = (db: Db, fn: () => unknown) => tx(db, () => (fn(), matchTransfers(db)));
-
-/** Limit and offset of a list that loads while it is read. */
-const page = (q: URLSearchParams): [number, number] => [Math.min(5000, Math.max(1, int(q.get('limit') ?? 100, 'Limit'))), Math.max(0, int(q.get('offset') ?? 0, 'Offset'))];
-
-const routes: Record<string, (c: Ctx) => unknown> = {
+const routes: Routes = {
   'GET state': ({ db, mode }) => {
     const span = get<{ first: string | null; last: string | null; n: number }>(db, 'SELECT MIN(date) first, MAX(date) last, COUNT(*) n FROM transactions')!;
     return {
-      mode, today: todayJakarta(), ...span, accounts: listAccounts(db), categories: CATEGORIES, gaps: findGaps(db),
+      mode, today: todayJakarta(), ...span, accounts: listAccounts(db), categories: categories(db), gaps: findGaps(db),
       suggested: get<{ n: number }>(db, "SELECT COUNT(*) n FROM transfers WHERE status = 'suggested'")!.n,
       needs: get<{ n: number }>(db, `SELECT COUNT(DISTINCT l.merchant_key) n FROM ledger l WHERE ${UNSORTED}`)!.n,
       mismatches: get<{ n: number }>(db, "SELECT COUNT(*) n FROM imports WHERE status = 'mismatch'")!.n,
@@ -227,7 +153,7 @@ const routes: Record<string, (c: Ctx) => unknown> = {
     return { categories: list, total: list.reduce((t, c) => t + c.value, 0), before: { ...before, total: list.reduce((t, c) => t + c.before, 0) }, budgets: [...budgets].map(([id, monthly]) => ({ id, monthly })) };
   },
   'POST budgets': ({ db, b }) => {
-    const id = categoryOf(b.category);
+    const id = categoryOf(db, b.category);
     if (!id) throw new UserError('Choose a category.');
     if (b.monthly === null) run(db, 'DELETE FROM budgets WHERE category_id = ?', id);
     else {
@@ -263,7 +189,7 @@ const routes: Record<string, (c: Ctx) => unknown> = {
     return { rows, total: total.n, moneyIn: total.i, moneyOut: -total.o };
   },
   'POST transactions/category': ({ db, b }) => {
-    const id = int(b.id, 'Transaction'), category = categoryOf(b.category);
+    const id = int(b.id, 'Transaction'), category = categoryOf(db, b.category);
     const t = get<{ merchant_key: string }>(db, 'SELECT merchant_key FROM transactions WHERE id = ?', id);
     if (!t) throw new UserError('That transaction no longer exists.', 404);
     if (oneOf(b.scope, ['once', 'merchant'] as const, 'Scope') === 'once') run(db, 'UPDATE transactions SET own_category = ? WHERE id = ?', category, id);
@@ -279,7 +205,7 @@ const routes: Record<string, (c: Ctx) => unknown> = {
   'POST merchants/category': ({ db, b }) => {
     const keys = Array.isArray(b.keys) ? b.keys.slice(0, 500).map((k) => str(k, 'Merchant')) : [];
     if (!keys.length) throw new UserError('Choose a merchant.');
-    const category = categoryOf(b.category);
+    const category = categoryOf(db, b.category);
     tx(db, () => keys.forEach((k) => remember(db, k, category)));
   },
   'POST merchants/rename': ({ db, b }) => {
@@ -492,19 +418,20 @@ const routes: Record<string, (c: Ctx) => unknown> = {
   },
 
   'GET export.json': ({ db, mode }) => {
-    const tables = ['accounts', 'balances', 'imports', 'import_rows', 'transactions', 'transfers', 'categories', 'merchants', 'budgets', 'debt_terms', 'recurring_marks', 'planned', 'mappings'];
+    const tables = ['accounts', 'balances', 'imports', 'import_rows', 'transactions', 'parts', 'transfers', 'categories', 'merchants', 'budgets', 'debt_terms', 'recurring_marks', 'planned', 'mappings'];
     const data = Object.fromEntries(tables.map((t) => [t, all(db, `SELECT * FROM ${t}`)]));
-    return new Reply('application/json', `money-export-${mode}-${todayJakarta()}.json`, Buffer.from(JSON.stringify({ app: 'money-dashboard', version: 1, unit: 'sen (1/100 rupiah)', exported: todayJakarta(), ...data }, null, 1)));
+    return new Reply('application/json', `money-export-${mode}-${todayJakarta()}.json`, Buffer.from(JSON.stringify({ app: 'money-dashboard', version: VERSION, unit: 'sen (1/100 rupiah)', exported: todayJakarta(), ...data }, null, 1)));
   },
   'GET export.csv': ({ db, mode }) => {
     const names = new Map(listAccounts(db).map((a) => [a.id, a.name]));
+    const category = categoryMap(db);
     const rows = all<LedgerRow>(db, `SELECT ${ROW} FROM ${LEDGER} GROUP BY l.id ORDER BY l.date, l.id`);
     // A leading =, +, - or @ would run as a formula when the file is opened in a spreadsheet.
     // Spreadsheets set to Indonesian split on ";", which would put such text at the start of a cell again.
     const cell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/;/g, ',').replace(/"/g, '""')}"`;
     const money = (n: number) => `${n < 0 ? '-' : ''}${Math.trunc(Math.abs(n) / 100)}.${String(Math.abs(n) % 100).padStart(2, '0')}`;
     const lines = ['date,time,account,amount_idr,merchant,category,transfer,description,note', ...rows.map((r) =>
-      [r.date, r.time ?? '', cell(names.get(r.account_id) ?? ''), money(r.amount), cell(r.merchant), cell(r.category ? CATEGORY.get(r.category)!.name : ''), r.transfer_status === 'auto' || r.transfer_status === 'confirmed' ? 'yes' : 'no', cell(r.description), cell(r.note)].join(','))];
+      [r.date, r.time ?? '', cell(names.get(r.account_id) ?? ''), money(r.amount), cell(r.merchant), cell(r.category ? category.get(r.category)!.name : ''), r.transfer_status === 'auto' || r.transfer_status === 'confirmed' ? 'yes' : 'no', cell(r.description), cell(r.note)].join(','))];
     return new Reply('text/csv; charset=utf-8', `money-export-${mode}-${todayJakarta()}.csv`, Buffer.from('\ufeff' + lines.join('\r\n')));
   },
   'GET backup.db': ({ db, mode }) => {
@@ -525,9 +452,6 @@ const routes: Record<string, (c: Ctx) => unknown> = {
 
 const monthsIn = (from: string, to: string) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1;
 
-function remember(db: Db, key: string, category: string | null) {
-  run(db, 'INSERT INTO merchants (key, category_id) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET category_id = excluded.category_id', key, category);
-}
 
 function readWaiting(c: Ctx, w: Waiting): { statement: Statement & { last4: string | null }; mapping: Mapping; accountId: number | null } {
   const mapping = w.file.format?.mapping ?? checkMapping(c.b.mapping, w.file.kind);

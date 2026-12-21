@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import { all, beforeUpdate, openDb, run, STEPS, VERSION } from '../server/db.ts';
+import { seedDemo } from '../server/demo.ts';
+
+const TABLES = ['settings', 'categories', 'accounts', 'imports', 'merchants', 'transactions', 'import_rows', 'transfers', 'balances', 'budgets', 'recurring_marks', 'planned', 'debt_terms', 'mappings'];
+const V1 = {
+  categories: 'id, name, kind, position',
+  transactions: 'id, account_id, date, time, description, canonical, amount, balance, merchant_key, merchant, auto_category, own_category, hint, instalment_no, instalment_of, note',
+} as Record<string, string>;
+
+/**
+ * A database at version 1 with made-up data and a few corrections, as the app before version 2 left it. Today's
+ * import code needs today's columns, so the demo is made by today's app and copied into the old layout.
+ */
+function version1(file: string) {
+  const seed = file.replace(/\.db$/, '-seed.db');
+  const today = openDb(seed);
+  seedDemo(today, '2026-12-21');
+  today.close();
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA foreign_keys = ON');
+  db.exec(STEPS[0]!);
+  db.exec(`ATTACH '${seed}' AS seed`);
+  for (const t of TABLES) db.exec(V1[t] ? `INSERT INTO ${t} (${V1[t]}) SELECT ${V1[t]} FROM seed.${t}` : `INSERT INTO ${t} SELECT * FROM seed.${t}`);
+  db.exec('DETACH seed');
+  fs.rmSync(seed);
+  db.exec('PRAGMA user_version = 1');
+  run(db, "UPDATE transactions SET own_category = 'travel', note = 'contoh' WHERE id = 3");
+  run(db, "INSERT INTO merchants (key, name, category_id) VALUES ('SHOPEE', 'Toko Contoh', 'shopping')");
+  db.close();
+}
+
+const snapshot = (db: DatabaseSync) => ({
+  ...Object.fromEntries(TABLES.map((t) => [t, all(db, `SELECT ${V1[t] ?? '*'} FROM ${t} ORDER BY 1, 2`)])),
+  ledger: all(db, 'SELECT id, account_id, date, amount, merchant, category, category_source FROM ledger ORDER BY id'),
+});
+
+test('an old database is brought up to date with every row, setting and total unchanged', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'money-migrate-'));
+  const file = path.join(dir, 'real.db');
+  version1(file);
+  const old = new DatabaseSync(file);
+  const before = snapshot(old);
+  old.close();
+
+  const db = openDb(file);
+  assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, VERSION);
+  assert.deepEqual(snapshot(db), before);
+  assert.deepEqual(all(db, 'SELECT SUM(amount) s FROM entries'), all(db, 'SELECT SUM(amount) s FROM transactions'));
+  db.close();
+
+  // The copy from before the update is the old database, readable by itself and only by its owner.
+  const copy = new DatabaseSync(beforeUpdate(file));
+  assert.equal((copy.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 1);
+  assert.deepEqual(snapshot(copy), before);
+  copy.close();
+  assert.equal(fs.statSync(beforeUpdate(file)).mode & 0o777, 0o600);
+
+  // Opening it again changes nothing.
+  const again = openDb(file);
+  assert.deepEqual(snapshot(again), before);
+  again.close();
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('an update that fails half way leaves the old database as it was', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'money-migrate-'));
+  const file = path.join(dir, 'real.db');
+  version1(file);
+  const old = new DatabaseSync(file);
+  old.exec('CREATE TABLE parts (x INTEGER)'); // makes the second step fail after its first statements
+  const before = snapshot(old);
+  old.close();
+  assert.throws(() => openDb(file), /already exists/);
+  const db = new DatabaseSync(file);
+  assert.equal((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, 1);
+  assert.deepEqual(snapshot(db), before);
+  assert.deepEqual(all(db, "SELECT name FROM pragma_table_info('transactions') WHERE name = 'entered'"), []);
+  // Once the cause is gone, the next start updates it, over the copy the failed start left.
+  db.exec('DROP TABLE parts');
+  const kept = snapshot(db);
+  db.close();
+  assert.equal(fs.existsSync(beforeUpdate(file)), true);
+  const fixed = openDb(file);
+  assert.equal((fixed.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, VERSION);
+  assert.deepEqual(snapshot(fixed), kept);
+  fixed.close();
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('a database from a newer version is refused, not changed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'money-migrate-'));
+  const file = path.join(dir, 'real.db');
+  openDb(file).close();
+  const db = new DatabaseSync(file);
+  db.exec(`PRAGMA user_version = ${VERSION + 1}`);
+  db.close();
+  assert.throws(() => openDb(file), /newer version/);
+  assert.equal(fs.existsSync(beforeUpdate(file)), false);
+  fs.rmSync(dir, { recursive: true });
+});

@@ -18,8 +18,12 @@ export interface Account {
 }
 export interface LedgerRow {
   id: number; account_id: number; date: ISODate; time: string | null; description: string; amount: number;
-  merchant: string; merchant_key: string; category: string | null; category_source: 'once' | 'remembered' | 'rule' | 'none'; note: string;
+  merchant: string; merchant_key: string; category: string | null; category_source: 'split' | 'once' | 'remembered' | 'rule' | 'none'; note: string;
   instalment_no: number | null; instalment_of: number | null;
+  /** 1 when the parts carry the categories; `category` is then null. */
+  split: number;
+  /** 1 when typed by the user. `cash_from` is the withdrawal this cash came from. */
+  entered: number; cash_from: number | null;
   transfer_id: number | null; transfer_status: string | null; transfer_kind: string | null; transfer_out: number | null; transfer_in: number | null;
 }
 
@@ -52,3 +56,4 @@ export interface Forecast {
   lowest: { date: ISODate; balance: number }; below: ISODate | null;
   accounts: string[]; unknownAccounts: string[];
 }
+

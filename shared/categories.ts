@@ -1,5 +1,7 @@
 export type CategoryKind = 'income' | 'expense' | 'debt' | 'savings' | 'fees';
 export interface Category { id: string; name: string; kind: CategoryKind }
+/** A category as stored: the user can rename any, add own ones and hide them from the lists to choose from. */
+export interface StoredCategory extends Category { own: boolean; hidden: boolean }
 
 export const CATEGORIES: Category[] = [
   { id: 'salary', name: 'Salary', kind: 'income' },
@@ -28,4 +30,5 @@ export const CATEGORIES: Category[] = [
   { id: 'bank_fees', name: 'Bank & card fees', kind: 'fees' },
   { id: 'card_interest', name: 'Interest & late charges', kind: 'fees' },
 ];
+/** The built-in ones, as the rules in `server/logic/merchants.ts` know them. Names shown come from the database. */
 export const CATEGORY = new Map(CATEGORIES.map((c) => [c.id, c]));

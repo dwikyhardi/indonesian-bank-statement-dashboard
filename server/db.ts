@@ -1,14 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { CATEGORIES } from '../shared/categories.ts';
+import { CATEGORIES, type CategoryKind, type StoredCategory } from '../shared/categories.ts';
 import { identify, RULES_VERSION } from './logic/merchants.ts';
 import { matchTransfers } from './logic/transfers.ts';
 
 export type Db = DatabaseSync;
 export const APP_ID = 0x4d4e4459;
 
-const SCHEMA = `
+// Each step brings a database one version further, in one transaction. A new database takes them all, so
+// it ends up exactly like an old one that was brought up to date.
+export const STEPS = [`
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, position INTEGER NOT NULL) STRICT;
 CREATE TABLE accounts (
@@ -93,8 +95,43 @@ CREATE VIEW ledger AS
          CASE WHEN t.own_category IS NOT NULL THEN 'once' WHEN m.category_id IS NOT NULL THEN 'remembered'
               WHEN t.auto_category IS NOT NULL THEN 'rule' ELSE 'none' END AS category_source
   FROM transactions t LEFT JOIN merchants m ON m.key = t.merchant_key;
-PRAGMA user_version = 1;
-`;
+`, `
+ALTER TABLE categories ADD COLUMN own INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE categories ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+-- Typed by the user, not read from a statement.
+ALTER TABLE transactions ADD COLUMN entered INTEGER NOT NULL DEFAULT 0;
+-- Cash that came out of this withdrawal and went into the cash account. Goes when the withdrawal goes.
+ALTER TABLE transactions ADD COLUMN cash_from INTEGER REFERENCES transactions(id) ON DELETE CASCADE;
+CREATE INDEX tx_cash ON transactions (cash_from);
+-- A transaction split over several categories. Its parts add up to its amount exactly.
+CREATE TABLE parts (
+  id INTEGER PRIMARY KEY,
+  transaction_id INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  amount INTEGER NOT NULL CHECK (amount <> 0),
+  category_id TEXT NOT NULL REFERENCES categories(id),
+  note TEXT NOT NULL DEFAULT ''
+) STRICT;
+CREATE INDEX parts_tx ON parts (transaction_id);
+DROP VIEW ledger;
+-- The one place that decides a transaction's category: its parts, this transaction, then this merchant, then the rules.
+-- A split transaction has no category of its own; its parts have one each.
+CREATE VIEW ledger AS
+  SELECT t.id, t.account_id, t.date, t.time, t.description, t.amount, t.balance, t.merchant_key, t.hint, t.note,
+         t.instalment_no, t.instalment_of, t.entered, t.cash_from,
+         COALESCE(m.name, t.merchant) AS merchant,
+         s.n IS NOT NULL AS split,
+         IIF(s.n IS NOT NULL, NULL, COALESCE(t.own_category, m.category_id, t.auto_category)) AS category,
+         CASE WHEN s.n IS NOT NULL THEN 'split' WHEN t.own_category IS NOT NULL THEN 'once' WHEN m.category_id IS NOT NULL THEN 'remembered'
+              WHEN t.auto_category IS NOT NULL THEN 'rule' ELSE 'none' END AS category_source
+  FROM transactions t LEFT JOIN merchants m ON m.key = t.merchant_key
+  LEFT JOIN (SELECT transaction_id, COUNT(*) AS n FROM parts GROUP BY transaction_id) s ON s.transaction_id = t.id;
+-- What adds up by category: every part of a split transaction, and every other transaction whole.
+CREATE VIEW entries AS
+  SELECT l.id, NULL AS part_id, l.account_id, l.date, l.amount, l.category, l.merchant_key, l.merchant, l.hint, l.instalment_no, l.entered FROM ledger l WHERE NOT l.split
+  UNION ALL
+  SELECT l.id, p.id, l.account_id, l.date, p.amount, p.category_id, l.merchant_key, l.merchant, l.hint, l.instalment_no, l.entered FROM parts p JOIN ledger l ON l.id = p.transaction_id;
+`];
+export const VERSION = STEPS.length;
 
 export function openDb(file: string): Db {
   if (file !== ':memory:') {
@@ -106,20 +143,47 @@ export function openDb(file: string): Db {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -4000; PRAGMA trusted_schema = OFF;');
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-  if (version === 0) {
-    tx(db, () => {
-      db.exec(SCHEMA);
-      const add = db.prepare('INSERT INTO categories (id, name, kind, position) VALUES (?, ?, ?, ?)');
-      CATEGORIES.forEach((c, i) => add.run(c.id, c.name, c.kind, i));
-    });
-    db.exec(`PRAGMA application_id = ${APP_ID}`);
-  } else if (version !== 1) {
+  if (version > VERSION) {
     db.close();
-    throw new Error('This database was written by a newer version of the app.');
+    throw new NewerVersion();
   }
+  if (version < VERSION) try {
+    // A copy from before the update, in case the new version gets something wrong. Delete everything removes it.
+    if (version > 0 && file !== ':memory:') {
+      const copy = beforeUpdate(file);
+      fs.rmSync(copy, { force: true });
+      db.prepare('VACUUM INTO ?').run(copy);
+      fs.chmodSync(copy, 0o600);
+    }
+    // All steps or none: a failure leaves the database as it was, at its old version.
+    tx(db, () => {
+      for (let v = version; v < VERSION; v++) db.exec(STEPS[v]!);
+      db.exec(`PRAGMA user_version = ${VERSION}`);
+      if (version === 0) db.exec(`PRAGMA application_id = ${APP_ID}`);
+    });
+  } catch (e) {
+    db.close(); // the next request tries again on a fresh connection
+    throw e;
+  }
+  // Built-in categories a newer version brings are added; names the user changed stay.
+  const add = db.prepare('INSERT OR IGNORE INTO categories (id, name, kind, position) VALUES (?, ?, ?, ?)');
+  CATEGORIES.forEach((c, i) => add.run(c.id, c.name, c.kind, i));
   if (getSetting(db, 'rules') !== String(RULES_VERSION)) reidentify(db);
   return db;
 }
+
+/** A database from a newer version of the app, which this one cannot read. */
+export class NewerVersion extends Error {
+  constructor() { super('This database was written by a newer version of the app.'); }
+}
+
+/** `real.db` → `real-before-update.db`. */
+export const beforeUpdate = (file: string) => file.replace(/\.db$/, '') + '-before-update.db';
+
+/** Every category, in order, with the names the user gave them. Hidden ones too: transactions may still use them. */
+export const categories = (db: Db): StoredCategory[] => all<{ id: string; name: string; kind: CategoryKind; own: number; hidden: number }>(db, 'SELECT id, name, kind, own, hidden FROM categories ORDER BY position, id')
+  .map((c) => ({ ...c, own: !!c.own, hidden: !!c.hidden }));
+export const categoryMap = (db: Db) => new Map(categories(db).map((c) => [c.id, c]));
 
 /** Applies changed rules to stored transactions. Corrections follow a merchant to its new key. */
 function reidentify(db: Db) {

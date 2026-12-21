@@ -102,13 +102,13 @@ export function Dialog({ title, sub, onClose, children, className = 'modal' }: {
   );
 }
 
-const GROUPS = [['income', 'Income'], ['expense', 'Spending'], ['debt', 'Debt'], ['savings', 'Savings'], ['fees', 'Fees & interest']] as const;
-/** All categories in groups. `none` is the empty choice; `options` adds others before the groups. */
-export function CategorySelect({ value, onChange, label = 'Category', none = 'Needs a category', options = [] }: { value: string | null; onChange: (id: string | null) => void; label?: string; none?: string; options?: [string, string][] }) {
+export const GROUPS = [['income', 'Income'], ['expense', 'Spending'], ['debt', 'Debt'], ['savings', 'Savings'], ['fees', 'Fees & interest']] as const;
+/** All categories in groups. Hidden ones are left out, except the one already chosen, so a form keeps its value; a filter passes `hidden` to offer them too. `none` is the empty choice; `options` adds others before the groups. */
+export function CategorySelect({ value, onChange, label = 'Category', none = 'Needs a category', options = [], hidden = false }: { value: string | null; onChange: (id: string | null) => void; label?: string; none?: string; options?: [string, string][]; hidden?: boolean }) {
   const { state } = useApp();
   return (
     <Select aria-label={label} value={value ?? ''} onChange={(id) => onChange(id || null)} options={[['', none], ...options]}>
-      {GROUPS.map(([kind, name]) => <optgroup key={kind} label={name}>{state.categories.filter((c) => c.kind === kind).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>)}
+      {GROUPS.map(([kind, name]) => <optgroup key={kind} label={name}>{state.categories.filter((c) => c.kind === kind && (hidden || !c.hidden || c.id === value)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>)}
     </Select>
   );
 }
@@ -150,7 +150,7 @@ export function Filters({ children }: { children?: ReactNode }) {
   );
 }
 
-function AccountPicker({ accounts, chosen, onChange }: { accounts: { id: number; name: string }[]; chosen: number[]; onChange: (ids: number[]) => void }) {
+export function AccountPicker({ accounts, chosen, onChange }: { accounts: { id: number; name: string }[]; chosen: number[]; onChange: (ids: number[]) => void }) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const close = (e: Event) => ref.current?.open && !ref.current.contains(e.target as Node) && (ref.current.open = false);

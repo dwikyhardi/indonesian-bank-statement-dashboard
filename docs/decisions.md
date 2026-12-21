@@ -14,6 +14,9 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   banks put account numbers in them. A hash of the content tells whether a file was seen before.
 - **Sessions are kept in memory.** A restart signs everyone out, and there is no session file to
   steal. Nobody can set the first password through a proxy, only on the computer itself.
+- **The database is updated in steps, all in one transaction, after a copy.** Each step brings it one
+  version further, and a new database runs them all, so it ends up exactly like an updated one. Before an
+  update the file is copied to `real-before-update.db`; a failure leaves the old version as it was.
 - **PDF files are read in a separate process, one at a time, that ends afterwards.** A broken or
   hostile PDF cannot take the app down. It was a worker thread at first, but a thread shares its
   memory with the app: after one scan the app kept about 460 MB. A process gives everything back.

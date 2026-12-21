@@ -51,7 +51,8 @@ not repeat them.
 | --- | --- |
 | `shared/` | Money, dates, categories, and the types of API replies |
 | `server/main.ts`, `http.ts`, `auth.ts`, `paths.ts` | Start-up, request checks and headers, sign-in, data folder |
-| `server/api.ts`, `db.ts` | Data routes with their input checks, and the database |
+| `server/api.ts` | Data routes |
+| `server/input.ts`, `databases.ts`, `db.ts` | Input checks and shared query parts; the two open databases; the schema and its update steps |
 | `server/import/` | Reading files: `pdf`, `ocr`, `csv`, then `formats` (known banks) or `guess`, `statement` (rows and balance check), `commit` (duplicates, saving) |
 | `server/logic/` | Merchants, transfers, flow, balances, recurring payments, debts, forecast |
 | `server/demo.ts`, `demo-files.ts` | Made-up data and made-up sample files |
@@ -74,3 +75,5 @@ not repeat them.
 - Use what Node and the browser offer before adding a dependency. The app should stay under 150 MB
   of memory when idle.
 - After changing the rules in `server/logic/merchants.ts`, raise `RULES_VERSION`.
+- A schema change is a new step at the end of `STEPS` in `server/db.ts`. Never edit an earlier step: real
+  databases already ran it. Extend `tests/migrate.test.ts` so an old database keeps every row.
