@@ -46,6 +46,7 @@ not repeat them.
 | --- | --- |
 | `npm start` | Build and run on port 4870 |
 | `npm test` | Types and all tests. Run it before you call a change done |
+| `npm run app` | Makes the Mac app in `release/` and checks it. Never open that app to test it: it uses the user's data folder. Run its inner program with `MONEY_DATA_DIR`, `PORT` and `MONEY_NO_BROWSER=1`, as `scripts/package-mac.ts` does |
 | `npm run check:real` | Reads `/RekKoran/` through the importers. It prints counts only; keep it that way. Only with the user's permission |
 | `node scripts/load-real.ts` | Saves those same files into the data folder, and prints counts only. Only when the user asks for it |
 
@@ -58,8 +59,9 @@ not repeat them.
 | `server/api.ts`, `routes/` | Data routes; `routes/` holds one file per feature (split, categories, cash, backup, trends) |
 | `server/input.ts`, `databases.ts`, `db.ts` | Input checks and shared query parts; the two open databases; the schema and its update steps |
 | `server/import/` | Reading files: `pdf`, `ocr`, `csv`, then `formats` (known banks) or `guess`, `statement` (rows and balance check), `commit` (duplicates, saving) |
-| `server/logic/` | Merchants, transfers, flow, balances, recurring payments, debts, forecast |
+| `server/logic/` | Merchants, transfers, flow, balances, recurring payments, debts, forecast, trends, what changed this month |
 | `server/demo.ts`, `demo-files.ts` | Made-up data and made-up sample files |
+| `desktop/launcher.swift`, `scripts/package-mac.ts` | The Mac app: the program around the server, and the script that puts it together |
 | `web/src/` | The pages, in React. Charts are drawn here as SVG |
 | `web/src/ui.tsx`, `list.tsx` | Page parts: heads, tabs, cards, dialogs, filters; and the loading of long lists |
 | `web/src/controls.tsx` | Every button, box, toggle and fold. Pages use these, not raw `<input>`, `<select>` or `<button>` |

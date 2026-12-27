@@ -2,6 +2,21 @@
 
 What was chosen, and why. Newest choices replace older lines; there is no history here.
 
+## As a product
+
+- **It stays a personal tool and is not sold.** Free phone apps do the same job with less work, and nobody has
+  shown they would pay for this one. The part others might pay for is reading Indonesian bank PDFs into rows
+  that prove themselves by their balances. Ask bookkeepers about that before building anything for it.
+- **No ads.** An ad network needs its own code and requests on the page that shows bank data, which breaks the
+  rule of no outside requests.
+- **No hosted version.** It would make one person the keeper of other people's bank statements.
+- **The Mac app is a small launcher around the same server, and the pages open in the browser.** Uploads,
+  downloads and password managers work there as they are. The launcher brings its own Node.js, the official
+  build, because Homebrew's needs Homebrew. The server stops when the launcher is gone, so a crash leaves
+  nothing on the port.
+- **A new password in the Mac app needs Touch ID or the Mac's own password.** Otherwise anyone at an unlocked Mac
+  could replace it in two clicks and read everything.
+
 ## Data and privacy
 
 - **Data lives in `~/.money-dashboard`, not in the project.** No git command, editor search or copied
@@ -90,6 +105,11 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   its start or end is partial: drawn lighter and left out of the average and the trend. The trend compares the
   last 3 full months with the 3 before: rising or falling at 15% and at least Rp100.000 a month, otherwise
   steady. Under 6 full months there is no trend.
+- **What changed compares the latest full month with the average of up to three before it.** A category is
+  named when it moved by 15% and at least Rp100.000, the same bar as a trend, or when it passed its budget.
+  While an account's statements stop before the month ends, nothing is said to cost less: it may only be missing.
+- **The demo is what a new user sees first**, so its statements add up and nearly everything has a category. Two
+  names and two possible transfers are left to try.
 - **Interest rates and minimum payments are typed by the user.** The importers do not read them, and
   the debt plans are not shown until they are there.
 

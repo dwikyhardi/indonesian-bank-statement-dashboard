@@ -1,12 +1,24 @@
 # Money dashboard
 
-A private dashboard for one person's bank statements. It runs on your own computer, reads PDF and
-CSV statements, and shows where the money went: a flow chart from income to merchants, spending and
-budgets, subscriptions, debts, a forecast and net worth.
+A private dashboard for your own bank statements. It runs on your own computer, reads PDF and CSV
+statements, and shows where the money went: a flow chart from income to merchants, spending and
+budgets, what changed this month, subscriptions, debts, a forecast and net worth.
 
 It makes no outside requests, has no analytics and uses no AI service.
 
-## Start
+## The Mac app
+
+`npm run app` makes `release/arm64/Money.app` for a Mac with an Apple processor, and a zip of it to pass
+on. `npm run app -- x64` makes the one for Intel. Whoever gets it needs nothing else: no Node.js and no
+terminal. Opening the app starts the server and shows the pages in the browser. Quit it from the Dock.
+
+The build ends by running the finished app from another folder, with no data and no tools, and fails if
+it does not work there. The app is not signed with an Apple Developer ID yet, so another Mac blocks it
+until its user allows it under System Settings, Privacy & Security.
+
+The app and `npm start` use the same data folder and the same port, so run one of them at a time.
+
+## Start from the source
 
 You need [Node.js](https://nodejs.org) 26 or newer.
 
@@ -26,6 +38,7 @@ demo does not accept your own statements.
 | `npm run serve` | Starts the app without building again |
 | `npm test` | Checks types and runs all tests, with made-up data only |
 | `npm run password` | Sets a new password from the terminal. Restart the app afterwards to sign out every device |
+| `npm run app` | Makes the Mac app, see above |
 
 `PORT=5000 npm start` uses another port.
 
@@ -106,7 +119,8 @@ cp real-before-update.db real.db
 
 Or move `real.db` aside the same way and start the app with no data, then restore a backup in the app.
 
-**Forgot the password**: run `npm run password`. Your data stays. This is the sign-in password only:
+**Forgot the password**: in the Mac app, choose **Money > Choose a new password…** in the menu bar; it asks
+for Touch ID or the password of your Mac first. From the source, run `npm run password`. Your data stays. This is the sign-in password only:
 nothing opens an encrypted backup whose password is lost.
 
 **Delete everything**: use **Settings & data** in the app, or stop the app and delete
@@ -125,7 +139,7 @@ nothing opens an encrypted backup whose password is lost.
 ## Limits
 
 - Rupiah only. A statement in another currency must not be imported.
-- One user. Sessions are kept in memory, so a restart signs you out.
+- One user for each installation. Sessions are kept in memory, so a restart signs you out.
 - A transfer between your own accounts is only recognised with certainty when both statements are
   imported. Check the suggested transfers.
 - Numbers are as complete as the statements you import. The forecast is an estimate that starts at
@@ -148,11 +162,9 @@ requests, amounts in whole sen, and every import still proves itself with its ba
    layout.
 3. **Card due dates and minimum payments**, read from the card statement instead of typed, and shown in
    Forecast. The interest rate too, when the statement prints it.
-4. **Month review.** One page after each import: what changed, unusual charges, price rises, and budgets
-   that were overspent.
-5. **Savings goals.** A target and a date, for example an emergency fund, and whether the forecast
+4. **Savings goals.** A target and a date, for example an emergency fund, and whether the forecast
    reaches it.
-6. **Running it on a small server** over Tailscale, to use it from a phone. The steps in
+5. **Running it on a small server** over Tailscale, to use it from a phone. The steps in
    [docs/deploy.md](docs/deploy.md) have not been tried. The bank data then lives on that server's disk,
    so the disk must be encrypted.
 
@@ -167,7 +179,8 @@ requests, amounts in whole sen, and every import still proves itself with its ba
 
 - **AI categorising and bank sync.** Both send statements to another service.
 - **More currencies.** Every amount is rupiah in sen; mixing currencies needs exchange rates from outside.
-- **More users.** This is one person's app.
+- **More users, or a hosted version.** This is one person's app.
+- **Selling it, or ads.** [Why not](docs/decisions.md#as-a-product).
 
 More: [why it works this way](docs/decisions.md) and [running it on a small server](docs/deploy.md),
 which has not been done.
