@@ -1,10 +1,15 @@
-# Money dashboard
+# Money dashboard: personal finance from Indonesian bank statements
 
-A private dashboard for your own bank statements. It runs on your own computer, reads PDF and CSV
-statements, and shows where the money went: a flow chart from income to merchants, spending and
+A private personal finance dashboard and expense tracker for your own bank statements. It runs on your
+own computer, reads PDF and CSV statements from BCA, blu by BCA Digital, CIMB Niaga, BRI and, once you
+name the columns, other banks. It shows where the money went: a flow chart from income to merchants, spending and
 budgets, what changed this month, subscriptions, debts, a forecast and net worth.
 
 It makes no outside requests, has no analytics and uses no AI service.
+
+*Bahasa Indonesia: dasbor keuangan pribadi yang membaca mutasi rekening dan e-statement bank (PDF atau
+CSV), lalu menampilkan pemasukan, pengeluaran, anggaran, langganan, utang dan kekayaan bersih. Semua data
+tetap di komputer Anda. Tampilan aplikasinya berbahasa Inggris.*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
