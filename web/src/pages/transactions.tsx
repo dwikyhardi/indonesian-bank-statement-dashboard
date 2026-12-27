@@ -14,7 +14,7 @@ export default function Transactions() {
   const { state } = useApp();
   const params = useParams();
   // Cash can be the first thing anyone adds, so the button is there before any statement is.
-  if (!state.n) return <><PageHead title="Transactions"><AddEntry /></PageHead><Welcome /></>;
+  if (!state.n) return <Welcome><AddEntry /></Welcome>;
   return (
     <>
       <PageHead title="Transactions" help={HELP}><AddEntry /></PageHead>

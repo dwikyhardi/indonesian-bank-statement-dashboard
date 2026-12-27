@@ -27,19 +27,24 @@ export function SignIn({ needsSetup, canSetUp, done }: { needsSetup: boolean; ca
     <main className="lonely">
       <form className="signin" onSubmit={submit}>
         <img src="/icon.svg" alt="" width="44" height="44" />
-        <h1>{needsSetup ? 'Choose a password' : 'Money'}</h1>
+        <h1>{needsSetup ? 'See where your money goes' : 'Money'}</h1>
         {needsSetup && !canSetUp ? (
-          <Notice tone="info">No password is set yet. Set it on the computer that runs the app: open the app there, or run <code>npm run password</code>.</Notice>
+          <Notice tone="info">No password is set yet. Open the app on the computer it runs on and choose one there.</Notice>
         ) : (
           <>
-            {needsSetup && <p className="muted">It protects your data from other people and devices that can reach this app. There is no way to recover it by email, so keep it somewhere safe.</p>}
+            {needsSetup && (
+              <>
+                <p>Money reads your bank and card statements and shows what came in and what it went to. It all stays on this computer: no account, no bank login, nothing sent anywhere.</p>
+                <p className="muted">Choose a password for opening the app. It cannot be recovered by email, so keep it somewhere safe. It does not lock the files on the disk: turn on FileVault or other disk encryption for that.</p>
+              </>
+            )}
             <input type="text" name="username" value="owner" autoComplete="username" readOnly hidden />
             <Field label="Password" hint={needsSetup ? 'At least 10 characters' : undefined}>
               <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={needsSetup ? 'new-password' : 'current-password'} minLength={needsSetup ? 10 : undefined} required autoFocus />
             </Field>
             {needsSetup && <Field label="Type it again"><Input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required /></Field>}
             {error && <Notice tone="bad">{error}</Notice>}
-            <Button kind="primary" type="submit" busy={busy}>{needsSetup ? 'Save password' : 'Sign in'}</Button>
+            <Button kind="primary" type="submit" busy={busy}>{needsSetup ? 'Save and start' : 'Sign in'}</Button>
           </>
         )}
       </form>

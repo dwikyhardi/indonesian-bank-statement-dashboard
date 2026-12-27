@@ -36,6 +36,7 @@ export default function Settings() {
           </ol>
           <h3>Where your data lives</h3>
           <p>On this computer only, in the folder <code>.money-dashboard</code> in your home folder, unless the app was started with another <code>MONEY_DATA_DIR</code>. Statement files and PDF passwords are never kept.</p>
+          <p>The files in that folder are not encrypted. Anyone who can use your account on this computer can read them without the password of this app, so turn on FileVault or other disk encryption.</p>
         </>
       } />
       <Tabs label="Settings" tabs={[{ id: 'accounts', name: 'Accounts', count: state.accounts.length }, { id: 'categories', name: 'Categories' }, { id: 'look', name: 'Appearance & demo' }, { id: 'data', name: 'Your data' }]}>

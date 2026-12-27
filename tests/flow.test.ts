@@ -284,5 +284,8 @@ test('demo data fills every account and balances for every month', () => {
     assert.ok(f.links.length > 10 && f.balanced, month);
     assert.ok(f.totals.income > 0 && f.totals.spending > 0);
   }
-  assert.equal(all(db, "SELECT 1 FROM imports WHERE status = 'mismatch'").length, 1);
+  assert.equal(all(db, "SELECT 1 FROM imports WHERE status <> 'ok'").length, 0);
+  // The demo is what a new user sees first: nearly everything has a category, and a little is left to try.
+  const { spending, uncategorised } = buildFlow(db, { from: '2025-10-01', to: '2026-05-31' }).totals;
+  assert.ok(uncategorised > 0 && uncategorised * 10 < spending, `${uncategorised} of ${spending}`);
 });

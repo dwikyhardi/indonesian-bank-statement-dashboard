@@ -78,7 +78,6 @@ function Pages() {
           <h3>What can be read</h3>
           <p>Supported files are CSV and PDFs with text. For a bank that is not built in you say once which column is which, and the app can remember it.</p>
           <p>Scanned PDFs need Tesseract on this computer. What is read from a picture is never certain, so you always check those rows before saving.</p>
-          {imports.data && <><h3>Built in, checked against real statements</h3><ul>{imports.data.builtIn.map((b) => <li key={b}>{b}</li>)}</ul></>}
         </>
       } />
       <Tabs label="Import" tabs={[{ id: 'files', name: 'Add files' }, { id: 'history', name: 'History', count: imports.data?.imports.length }, { id: 'layouts', name: 'Saved layouts', count: imports.data?.mappings.length }]}>
@@ -86,7 +85,11 @@ function Pages() {
           <>
             {state.mismatches > 0 && <Notice tone="bad" action={<Button onClick={() => go('import?tab=history')}>Show</Button>}>{state.mismatches === 1 ? 'One imported statement does' : `${state.mismatches} imported statements do`} not add up.</Notice>}
             {mode === 'demo' ? <Samples onChoose={choose} /> : <DropZone onChoose={choose} />}
-            {saved.length > 0 && <Finished list={saved} />}
+            {saved.length > 0 ? <Finished list={saved} /> : mode === 'real' && imports.data && (
+              <Card title="Banks it knows" sub="These are read without any setup. Any other bank works too: you say once which column is which, and the app can remember it.">
+                <ul className="row">{imports.data.builtIn.map((b) => <li key={b} className="tag">{b}</li>)}</ul>
+              </Card>
+            )}
           </>
         ) : (
           <>

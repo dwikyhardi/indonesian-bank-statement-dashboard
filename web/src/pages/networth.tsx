@@ -16,7 +16,7 @@ export default function NetWorth() {
   const { state } = useApp();
   const { data, error, loading } = useDb<Data>('networth');
   const [edit, setEdit] = useState<Account | 'new' | null>(null);
-  if (!state.accounts.length && edit === null) return <><Welcome /><div className="row"><Button icon="plus" onClick={() => setEdit('new')}>Or add something you own or owe</Button></div></>;
+  if (!state.accounts.length && edit === null) return <Welcome><Button icon="plus" onClick={() => setEdit('new')}>Add something you own or owe</Button></Welcome>;
   if (!data) return error ? <Notice tone="bad">{error}</Notice> : <Spinner />;
   const known = state.accounts.filter((a) => a.balance !== null);
   const assets = sum(known.filter((a) => a.balance! >= 0).map((a) => a.balance!));

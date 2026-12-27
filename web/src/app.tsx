@@ -193,16 +193,33 @@ function latestPeriod(s: AppState | null): Period {
   return { preset: '6m', from: addMonths(monthStart(last), -5), to: monthEnd(last) };
 }
 
-/** Shown on every page when a database has no transactions yet. */
-export function Welcome() {
+/** What an empty page will show, so a new user knows why to come back to it. */
+const LATER: Record<string, string> = {
+  transactions: 'Every transaction of all your accounts in one list, with the shop and a category.',
+  spending: 'What each category costs you, month by month, and whether you stay within a budget.',
+  subscriptions: 'Subscriptions, bills and instalments that come back, found by themselves, and which of them became dearer.',
+  debts: 'When your cards and loans are paid off, and how much interest a little extra a month saves.',
+  forecast: 'Whether your money lasts for the next 90 days, with the bills and income that are coming.',
+  networth: 'What you own minus what you owe, and how that changes over time.',
+};
+
+/** Shown on every page when a database has no transactions yet. `children` are other ways to begin on that page. */
+export function Welcome({ children }: { children?: ReactNode }) {
   const { setMode, mode } = useApp();
+  const [page] = useRoute();
   return (
     <section className="welcome">
-      <h1>See where your money goes</h1>
-      <p>Import a bank, card or e-wallet statement to start. Files are read on this computer and nothing is sent anywhere.</p>
+      <h1>{LATER[page] ? PAGES.find((p) => p.id === page)!.name : 'See where your money goes'}</h1>
+      <p>{LATER[page] ?? 'A flow chart from your income to every shop, made from your own bank statements.'}</p>
+      <ol>
+        <li><b>Download your statements</b><span>As PDF or CSV, from your bank’s app or website. Three months or more give the best picture.</span></li>
+        <li><b>Import them here</b><span>They are read on this computer and nothing is sent anywhere. The app checks that the balances add up before you save.</span></li>
+        <li><b>Name what is left</b><span>Most shops get a category by themselves. For the rest you choose once, also for the future.</span></li>
+      </ol>
       <div className="row">
         <Button kind="primary" onClick={() => go('import')}>Import a statement</Button>
         {mode === 'real' && <Button onClick={() => setMode('demo')}>Look around with demo data</Button>}
+        {children}
       </div>
     </section>
   );
