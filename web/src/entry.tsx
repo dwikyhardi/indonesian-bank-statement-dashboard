@@ -2,12 +2,20 @@
 import { useState, type FormEvent } from 'react';
 import type { LedgerRow } from '../../shared/api.ts';
 import { formatDate } from '../../shared/dates.ts';
-import { formatIDR, parseInput } from '../../shared/money.ts';
+import { formatIDR } from './money.ts';
+import { parseInput } from '../../shared/money.ts';
 import { useApp, useDb } from './app.tsx';
-import { Button, CategorySelect, Check, Choice, Dialog, Field, Fold, Input, MoneyInput, Notice, Select } from './ui.tsx';
+import { Button, CategorySelect, Check, Dialog, Field, Fold, Input, MoneyInput, Notice, Segmented, Select } from './ui.tsx';
+import './entry.css';
 
 /** Where ATM withdrawals go, and the accounts without statements, which are the only ones that take entries. */
 interface Cash { account: number | null; since: string | null; start: number | null; accounts: number[] }
+/** The form alone, for the Add menu at the top of every page. */
+export function NewEntry({ onClose }: { onClose: () => void }) {
+  const { data, error } = useDb<Cash>('cash');
+  if (error) return <Dialog title="Add entry" onClose={onClose}><Notice tone="bad">{error}</Notice></Dialog>;
+  return data && <EntryForm cash={data} onClose={onClose} />;
+}
 const plain = (sen: number) => formatIDR(sen, { symbol: false });
 
 /** The buttons in the heading of Transactions that add an entry and count the cash. */
@@ -48,8 +56,8 @@ export function EntryActions({ row, onClose }: { row: LedgerRow; onClose: () => 
   };
   return (
     <div className="row">
-      <Button disabled={!data} onClick={() => setEdit(true)}>Change entry</Button>
-      <Button kind={sure ? 'danger' : 'plain'} icon="trash" busy={busy} onClick={remove}>{sure ? 'Yes, delete it' : 'Delete entry'}</Button>
+      <Button small disabled={!data} onClick={() => setEdit(true)}>Change entry</Button>
+      <Button small kind={sure ? 'danger' : 'plain'} icon="trash" busy={busy} onClick={remove}>{sure ? 'Yes, delete it' : 'Delete entry'}</Button>
       {edit && data && <EntryForm cash={data} row={row} onClose={() => setEdit(false)} onSaved={onClose} />}
     </div>
   );
@@ -97,6 +105,15 @@ function EntryForm({ cash, row, onClose, onSaved = onClose }: { cash: Cash; row?
   return (
     <Dialog title={row ? 'Change entry' : 'Add entry'} sub="For money no statement shows, such as cash." onClose={onClose}>
       <form className="form" onSubmit={save}>
+        <div className="entry-top">
+          <Segmented label="Money out or in" value={way} onChange={setWay} options={[['out', 'Spending'], ['in', 'Income']]} />
+          <MoneyInput className="entry-amount" autoFocus aria-label="Amount" value={amount} placeholder="25.000" onChange={(e) => (setAmount(e.target.value), setProblem(''))} required />
+        </div>
+        <Field label="Name"><Input value={name} maxLength={200} placeholder="Nasi goreng" onChange={(e) => setName(e.target.value)} required /></Field>
+        <div className="form-row">
+          <Field wide label="Category"><CategorySelect value={category} onChange={setCategory} /></Field>
+          <Field label="Date"><Input type="date" value={on} onChange={(e) => setOn(e.target.value)} required /></Field>
+        </div>
         <Field label="Account">
           <Select value={account} onChange={(v) => (setAccount(v), setProblem(''))} options={[...open.map((a) => [String(a.id), a.name] as const), ...(row || cash.account !== null ? [] : [['new', 'New cash account'] as const])]} />
         </Field>
@@ -111,13 +128,6 @@ function EntryForm({ cash, row, onClose, onSaved = onClose }: { cash: Cash; row?
           </div>
         )}
         {moving && <p className="muted">From this day on, cash you take out moves here and is not spending. What you buy with it is.</p>}
-        <Choice legend="Money in or out" quiet inline value={way} onChange={setWay} options={[['out', 'Money out'], ['in', 'Money in']]} />
-        <div className="form-row">
-          <Field label="Amount"><MoneyInput value={amount} placeholder="25.000" onChange={(e) => (setAmount(e.target.value), setProblem(''))} required autoFocus={!!row} /></Field>
-          <Field label="Date"><Input type="date" value={on} onChange={(e) => setOn(e.target.value)} required /></Field>
-        </div>
-        <Field label="Name"><Input value={name} maxLength={200} placeholder="Nasi goreng" onChange={(e) => setName(e.target.value)} required /></Field>
-        <Field label="Category"><CategorySelect value={category} onChange={setCategory} /></Field>
         <Field label="Note"><Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></Field>
         {problem && <Notice tone="bad">{problem}</Notice>}
         <div className="row end"><Button onClick={onClose}>Cancel</Button><Button kind="primary" type="submit" busy={busy}>{row ? 'Save' : 'Add'}</Button></div>
@@ -163,10 +173,10 @@ function CountCash({ cash, onClose }: { cash: Cash; onClose: () => void }) {
   return (
     <Dialog title="Count my cash" sub={account && `${account.name} · ${formatIDR(account.balance ?? 0)} expected now`} onClose={onClose}>
       <form className="form" onSubmit={count}>
+        <Field label="Cash you have">
+          <MoneyInput className="entry-amount" autoFocus value={amount} placeholder="150.000" onChange={(e) => (setAmount(e.target.value), setProblem({}))} required />
+        </Field>
         <div className="form-row">
-          <Field label="Cash you have">
-            <MoneyInput value={amount} placeholder="150.000" onChange={(e) => (setAmount(e.target.value), setProblem({}))} required autoFocus />
-          </Field>
           <Field label="On"><Input type="date" value={on} min={cash.since ?? undefined} onChange={(e) => setOn(e.target.value)} required /></Field>
         </div>
         <p className="muted">Any difference is added as one entry, so your cash stays right.</p>

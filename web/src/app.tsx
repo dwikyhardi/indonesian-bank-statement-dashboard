@@ -1,9 +1,12 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Component, createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { StoredCategory } from '../../shared/categories.ts';
 import type { Account } from '../../shared/api.ts';
 import { addMonths, monthEnd, monthStart } from '../../shared/dates.ts';
 import { ApiError, request, useLoad, type Mode } from './api.ts';
-import { Button, Icon, Notice, Spinner, type IconName } from './ui.tsx';
+import { isDark, setHidden, setTheme, usePrefs } from './prefs.ts';
+import { NewEntry } from './entry.tsx';
+import { Palette } from './palette.tsx';
+import { Button, Icon, IconButton, Menu, Notice, Spinner, type IconName } from './ui.tsx';
 import { SignIn } from './signin.tsx';
 import Overview from './pages/overview.tsx';
 
@@ -12,6 +15,7 @@ const Spending = lazy(() => import('./pages/spending.tsx'));
 const Subscriptions = lazy(() => import('./pages/subscriptions.tsx'));
 const Debts = lazy(() => import('./pages/debts.tsx'));
 const Forecast = lazy(() => import('./pages/forecast.tsx'));
+const Goals = lazy(() => import('./pages/goals.tsx'));
 const NetWorth = lazy(() => import('./pages/networth.tsx'));
 const Import = lazy(() => import('./pages/import.tsx'));
 const Settings = lazy(() => import('./pages/settings.tsx'));
@@ -51,16 +55,18 @@ export function useDb<T>(p: string | null) {
   return useLoad<T>(p === null ? null : path(p), version);
 }
 
-const PAGES: { id: string; name: string; icon: IconName; view: () => ReactNode; phone?: string }[] = [
-  { id: 'overview', name: 'Overview', icon: 'flow', view: () => <Overview />, phone: 'Overview' },
-  { id: 'transactions', name: 'Transactions', icon: 'list', view: () => <Transactions />, phone: 'Transactions' },
-  { id: 'spending', name: 'Spending & budgets', icon: 'bars', view: () => <Spending />, phone: 'Spending' },
-  { id: 'subscriptions', name: 'Subscriptions', icon: 'repeat', view: () => <Subscriptions /> },
-  { id: 'debts', name: 'Debt payoff', icon: 'down', view: () => <Debts /> },
-  { id: 'forecast', name: 'Forecast', icon: 'line', view: () => <Forecast /> },
-  { id: 'networth', name: 'Net worth', icon: 'stack', view: () => <NetWorth /> },
-  { id: 'import', name: 'Import', icon: 'import', view: () => <Import />, phone: 'Import' },
-  { id: 'settings', name: 'Settings & data', icon: 'gear', view: () => <Settings /> },
+/** In groups, as the side bar shows them. `phone` is the short name of the ones in the bar at the bottom of a phone. */
+export const PAGES: { id: string; name: string; icon: IconName; view: () => ReactNode; group: string; phone?: string }[] = [
+  { id: 'overview', name: 'Overview', icon: 'flow', group: '', view: () => <Overview />, phone: 'Overview' },
+  { id: 'transactions', name: 'Transactions', icon: 'list', group: '', view: () => <Transactions />, phone: 'Transactions' },
+  { id: 'spending', name: 'Spending & budgets', icon: 'bars', group: 'Spending', view: () => <Spending />, phone: 'Spending' },
+  { id: 'subscriptions', name: 'Subscriptions', icon: 'repeat', group: 'Spending', view: () => <Subscriptions /> },
+  { id: 'forecast', name: 'Forecast', icon: 'line', group: 'Ahead', view: () => <Forecast />, phone: 'Forecast' },
+  { id: 'debts', name: 'Debt payoff', icon: 'down', group: 'Ahead', view: () => <Debts /> },
+  { id: 'goals', name: 'Goals', icon: 'flag', group: 'Ahead', view: () => <Goals /> },
+  { id: 'networth', name: 'Net worth', icon: 'stack', group: 'Ahead', view: () => <NetWorth /> },
+  { id: 'import', name: 'Import', icon: 'import', group: 'Data', view: () => <Import /> },
+  { id: 'settings', name: 'Settings & data', icon: 'gear', group: 'Data', view: () => <Settings /> },
 ];
 
 /** "#/transactions?tab=needs" → ["transactions", params] */
@@ -106,6 +112,8 @@ function Shell({ signedOut }: { signedOut: () => void }) {
   const ready = state.data?.mode === mode ? state.data : null;
   const [page] = useRoute();
   const [more, setMore] = useState(false);
+  const [open, setOpen] = useState<'find' | 'entry' | null>(null);
+  const { theme, hidden } = usePrefs(); // every amount on screen follows `hidden`, so the whole page renders again
   const [chosen, setPeriod] = useState<Period | null>(null);
   const [accounts, setAccounts] = useState<number[]>([]);
   const [toasts, setToasts] = useState<{ id: number; text: string; bad: boolean }[]>([]);
@@ -121,6 +129,15 @@ function Shell({ signedOut }: { signedOut: () => void }) {
     setModeState(m);
   }, []);
   useEffect(() => setMore(false), [page]);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey) || document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      setOpen('find');
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
 
   const period = chosen ?? latestPeriod(ready);
   const app = useMemo<App | null>(() => ready && {
@@ -150,41 +167,64 @@ function Shell({ signedOut }: { signedOut: () => void }) {
       {p.id === 'import' && app.state.mismatches > 0 && <b className="badge bad" aria-label={`${app.state.mismatches} ${app.state.mismatches === 1 ? 'statement does' : 'statements do'} not add up`}>!</b>}
     </a>
   );
+  const signOut = () => void request('logout', {}).finally(signedOut);
+  const dark = isDark(theme);
   return (
     <Context value={app}>
       <a className="skip" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById('main')?.focus())}>Skip to content</a>
-      {mode === 'demo' && (
-        <div className="demo-bar" role="status">
-          <b>Demo data</b>
-          <span>Everything here is made up.</span>
-          <Button small onClick={() => setMode('real')}>Use my own data</Button>
-        </div>
-      )}
       <div className="shell">
         <nav className="side" aria-label="Sections">
-          <div className="brand"><img src="/icon.svg" alt="" width="26" height="26" />Money</div>
-          {PAGES.map((p) => link(p))}
-          <button className="nav-link quiet" onClick={() => void request('logout', {}).finally(signedOut)}><Icon name="out" /><span>Sign out</span></button>
+          <div className="brand"><img src="/icon.svg" alt="" width="32" height="32" />Money</div>
+          {[...Map.groupBy(PAGES, (p) => p.group)].map(([group, pages]) => <div key={group} className="nav-group" role="group" aria-label={group || 'Main'}>{group && <h2>{group}</h2>}{pages.map((p) => link(p))}</div>)}
+          <button className="nav-link quiet" onClick={signOut}><Icon name="out" /><span>Sign out</span></button>
         </nav>
-        <main id="main" tabIndex={-1}>
-          <Suspense fallback={<Spinner />}><div key={mode}>{current.view()}</div></Suspense>
-        </main>
+        <div className="page">
+          <header className="topbar">
+            <img className="topbar-logo" src="/icon.svg" alt="" width="30" height="30" />
+            {mode === 'demo' && <span className="demo-pill" role="status"><b>Demo</b><span>made-up data</span><Button kind="text" onClick={() => setMode('real')}>Use my own</Button></span>}
+            <Button className="find" icon="search" aria-label="Search" aria-keyshortcuts="Meta+K Control+K" onClick={() => setOpen('find')}><span>Search</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></Button>
+            <IconButton icon={hidden ? 'hide' : 'eye'} label={hidden ? 'Show amounts' : 'Hide amounts'} aria-pressed={hidden} onClick={() => setHidden(!hidden)} />
+            <IconButton icon={dark ? 'sun' : 'moon'} label={dark ? 'Light colours' : 'Dark colours'} onClick={() => setTheme(dark ? 'light' : 'dark')} />
+            <Menu icon="plus" name="Add" look="btn primary" end>
+              {(close) => (
+                <>
+                  <Button kind="ghost" icon="import" onClick={() => (close(), go('import'))}>Import a statement</Button>
+                  <Button kind="ghost" icon="plus" onClick={() => (close(), setOpen('entry'))}>Add cash or another entry</Button>
+                </>
+              )}
+            </Menu>
+          </header>
+          <main id="main" tabIndex={-1}>
+            <Suspense fallback={<Spinner />}><div key={`${mode} ${page}`} className="enter"><Fault>{current.view()}</Fault></div></Suspense>
+          </main>
+        </div>
       </div>
+      {open === 'find' && <Palette onClose={() => setOpen(null)} onEntry={() => setOpen('entry')} />}
+      {open === 'entry' && <NewEntry onClose={() => setOpen(null)} />}
       <nav className="tabs" aria-label="Sections">
         {PAGES.filter((p) => p.phone).map((p) => link(p, p.phone))}
-        <button className="nav-link" aria-expanded={more} onClick={() => setMore(!more)} aria-current={!current.phone ? 'page' : undefined}><Icon name="more" /><span>More</span></button>
+        <button className="nav-link" aria-expanded={more} onClick={() => setMore(!more)} aria-current={!current.phone ? 'page' : undefined}><Icon name="more" /><span>More</span>{app.state.mismatches > 0 && <b className="badge bad" aria-label="Something under Import needs you">!</b>}</button>
       </nav>
       {more && (
         <div className="sheet-back" onClick={() => setMore(false)}>
           <div className="sheet" role="dialog" aria-label="More sections" onClick={(e) => e.stopPropagation()}>
             {PAGES.filter((p) => !p.phone).map((p) => link(p))}
-            <button className="nav-link" onClick={() => void request('logout', {}).finally(signedOut)}><Icon name="out" /><span>Sign out</span></button>
+            <button className="nav-link" onClick={signOut}><Icon name="out" /><span>Sign out</span></button>
           </div>
         </div>
       )}
       <div className="toasts" role="status" aria-live="polite">{toasts.map((t) => <div key={t.id} className={t.bad ? 'toast bad' : 'toast'}>{t.text}</div>)}</div>
     </Context>
   );
+}
+
+/** A fault in one page leaves the rest of the app usable. */
+class Fault extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError = () => ({ failed: true });
+  override render() {
+    return this.state.failed ? <Notice tone="bad" action={<Button onClick={() => location.reload()}>Load again</Button>}>This page could not be shown. Your data is safe.</Notice> : this.props.children;
+  }
 }
 
 /** Statements lag behind, so periods count back from the newest transaction, not from today. */
@@ -200,6 +240,7 @@ const LATER: Record<string, string> = {
   subscriptions: 'Subscriptions, bills and instalments that come back, found by themselves, and which of them became dearer.',
   debts: 'When your cards and loans are paid off, and how much interest a little extra a month saves.',
   forecast: 'Whether your money lasts for the next 90 days, with the bills and income that are coming.',
+  goals: 'What you are saving for, and whether you get there in time.',
   networth: 'What you own minus what you owe, and how that changes over time.',
 };
 

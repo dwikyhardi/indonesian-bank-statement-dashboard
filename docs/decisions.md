@@ -78,11 +78,19 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   left over appears as "Refunds" on the income side, so no bar is ever negative. This needs refund
   wording, or a card, when the merchant has no category yet. Other money in and money out without a
   category stay apart, because they are not known to belong together.
-- **The chart always balances.** Money that came from, or stayed in, an account has its own link, so
-  what enters each account equals what leaves it.
+- **All accounts are one bar in the chart.** It used to show each account and the transfers between them. That
+  was exact and hard to read: bands crossed, and card payments looked like spending. Now money comes in, passes
+  one bar and goes out, and transfers between own accounts are not drawn. To see one account, filter on it.
+- **A merchant stands with its category in the chart**, so one that sells food and clothes appears at both. With
+  one bar for the accounts, this is what keeps every band from crossing another. Names stand beside the bands,
+  never on them.
+- **The chart always balances.** What is left has its own bar, "Left over", and is the same number as at the top
+  of the page. When more went out than came in, the difference comes in as "From savings or credit".
 - **Periods, subscriptions and the forecast count from the latest statement, not from today.**
   Statements arrive weeks later. Counting from today would show an empty month and call every
   subscription ended.
+  The 30 days on the page Subscriptions follow the same rule as the forecast: from today when the
+  statements are at most a week old, otherwise from the day after the latest one.
 - **The forecast plans what is regular and averages the rest, and counts nothing twice.** Each card has
   its own payment, from its last three months; cards that are not imported are taken together. A
   subscription belongs to the account of its latest charge, so one paid by card arrives through the
@@ -106,10 +114,22 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
 - **Trends cover 12 months up to the newest transaction of the chosen accounts.** A month without data at
   its start or end is partial: drawn lighter and left out of the average and the trend. The trend compares the
   last 3 full months with the 3 before: rising or falling at 15% and at least Rp100.000 a month, otherwise
-  steady. Under 6 full months there is no trend.
+  steady. When only one month makes the difference, such as a holiday, it says so instead.
+  Under 6 full months there is no trend.
+- **Every month is measured against the budgets of today.** Budgets keep no history, so an earlier month on the
+  Budgets tab answers "would I have stayed within it". How far a month is comes from the newest transaction and
+  not from today, because statements arrive late.
 - **What changed compares the latest full month with the average of up to three before it.** A category is
   named when it moved by 15% and at least Rp100.000, the same bar as a trend, or when it passed its budget.
   While an account's statements stop before the month ends, nothing is said to cost less: it may only be missing.
+- **A rise names the merchant where most of it was spent.** It comes from the same flow as the category, so
+  refunds, own transfers and split parts count the same way.
+- **A savings goal is the balance of one account, and an account has one goal.** Dividing an account over
+  several goals would need rules the user has to remember, and money could count twice.
+- **A goal is judged by the pace of its account, not by the 90-day forecast.** Most goals are further away than
+  90 days, and the forecast is for all cash together. The pace is the average change of the balance over at most
+  6 full months, counted from the latest known balance. Gold, property or a deposit has no transactions, so there
+  it is measured between two known balances and over the real time between them, never between month ends.
 - **The demo is what a new user sees first**, so its statements add up and nearly everything has a category. Two
   names and two possible transfers are left to try.
 - **Interest rates and minimum payments are typed by the user.** The importers do not read them, and
@@ -130,14 +150,28 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
 - **`@napi-rs/canvas` is a dependency of its own**, because scans cannot be read without it. `pdfjs-dist`
   only brings it along as an optional package.
 - **Buttons, boxes, toggles and folds come from `web/src/controls.tsx`.** A control does not take its
-  size or font from the text around it: there is one height (36 px, 40 px on a phone), a smaller one for
+  size or font from the text around it: there is one height (38 px, 40 px on a phone), a smaller one for
   actions inside a row, and three corner sizes, all as tokens in `styles.css`. Rp and % stand inside the
   box. Check boxes and radio buttons stay the browser's own, so they work in every browser and contrast mode.
 - **A list is always the last thing on its page, tab or panel, and loads while it is read.** What sits
   below a list is easily missed. So a page with several lists has tabs, forms and tables behind charts
   open in a dialog or side panel, and explanations are behind "How this works". Transactions and the side
   panel of the diagram come from the server 100 at a time, because they grow every month. The other lists
-  are small enough to read at once and are put on screen 40 at a time.
-- **Chart colours are the reference palette of the dataviz guide**, checked for contrast and colour
-  blindness on the light (`#ffffff`) and dark (`#191919`) background. Names and amounts are always
-  written next to a colour.
+  are small enough to read at once and are put on screen 40 at a time. The Overview is the exception: its
+  short lists have a fixed length and each leads to its own page.
+- **Every category has one hue, everywhere.** The same colour marks it in the flow diagram, its bars, its
+  dot in a list and its icon, so the eye can follow it from page to page. Only the hue differs; lightness and
+  strength are shared and set per theme. With this many categories some hues are close, so a name or an icon
+  always stands next to a colour, and red and amber text stay reserved for warnings.
+- **One dark green panel a page holds the number that answers its question**, with something live in it: a
+  chart, a strip or a slider. Everything else is neutral, so the number is found first.
+- **Marks in front of names are drawn here.** Known brands get their letters in their own colour, not their
+  logo: fetching logos would tell someone else where the user shops, and shipping them is up to their owners.
+- **Amounts can be hidden with one button.** Every amount goes through `web/src/money.ts`, which a test checks,
+  so charts, labels and the text of a statement follow too. What the user types in a box stays readable.
+- **Search (⌘K) asks the own server only, and a merchant's name stays out of the address**, because browsers
+  keep and may sync addresses, and a merchant can be a person.
+- **Averages and trends are shown to the nearest Rp1.000.** What is usual is not known to the rupiah. Amounts
+  from a statement are always exact.
+- **Money in and out above the list of transactions leaves own transfers out** and names them apart. It adds
+  up the rows, so a refund is money in there, while the Overview takes it off the spending. One statement is shown with everything in it, because it has to add up as the bank printed it.

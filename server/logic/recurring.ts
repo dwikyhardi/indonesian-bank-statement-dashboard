@@ -1,5 +1,6 @@
 import { addDays, addMonths, diffDays, type ISODate } from '../../shared/dates.ts';
-import type { Recurring } from '../../shared/api.ts';
+import type { Recurring, RecurringGroup, RecurringReply } from '../../shared/api.ts';
+import { mulDiv, sum } from '../../shared/money.ts';
 import { all, type Db } from '../db.ts';
 
 const CADENCES = [
@@ -105,8 +106,8 @@ const monthOf = (d: ISODate) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7
 
 /** Instalments still running, with what is left to pay. */
 export function findInstalments(db: Db) {
-  const rows = all<{ id: number; name: string; merchant_key: string; account_id: number; account: string; date: string; amount: number; no: number; of: number }>(db,
-    `SELECT l.id, l.merchant AS name, l.merchant_key, l.account_id, a.name AS account, l.date, l.amount, l.instalment_no AS no, l.instalment_of AS of
+  const rows = all<{ id: number; name: string; category: string | null; merchant_key: string; account_id: number; account: string; date: string; amount: number; no: number; of: number }>(db,
+    `SELECT l.id, l.merchant AS name, l.category, l.merchant_key, l.account_id, a.name AS account, l.date, l.amount, l.instalment_no AS no, l.instalment_of AS of
      FROM ledger l JOIN accounts a ON a.id = l.account_id WHERE l.instalment_no IS NOT NULL AND l.amount < 0 ORDER BY l.date`);
   // The latest payment of each plan. A payment continues a plan when its number and the calendar moved
   // on together, also when the amount differs; otherwise a second plan runs at the same merchant.
@@ -124,4 +125,33 @@ export function findInstalments(db: Db) {
     // Overdue in the account's own statements: paid off early, or never an instalment.
     .filter((r) => r.left > 0 && diffDays(dataEnd.get(r.account_id)!, r.next) <= late(35))
     .sort((a, b) => b.remaining - a.remaining);
+}
+
+const SUBSCRIPTION = new Set(['subscriptions', 'entertainment', 'care', 'shopping']);
+const groupOf = (r: Recurring): RecurringGroup =>
+  r.verdict === 'no' ? 'refused' : !r.active ? 'stopped' : r.direction === 'in' ? 'income' : SUBSCRIPTION.has(r.category ?? '') ? 'subscriptions' : 'bills';
+
+/** The dates in the window, from the next one on. An account with older statements has its next date before it. */
+function dates(next: ISODate, cadence: Recurring['cadence'], { from, to }: RecurringReply['window'], times = Infinity): ISODate[] {
+  const out: ISODate[] = [];
+  const day = cadence === 'weekly' ? undefined : Number(next.slice(8, 10));
+  for (let d = next; d <= to && times > 0; d = step(d, cadence, day), times--) if (d >= from) out.push(d);
+  return out;
+}
+
+/** Everything the page Subscriptions shows. The 30 days start where the data ends, like the forecast. */
+export function recurringPage(db: Db, today: ISODate): RecurringReply {
+  const last = [...dataEnds(db).values()].sort().at(-1) ?? today;
+  const from = diffDays(today, last) <= 7 ? today : addDays(last, 1);
+  const window = { from, to: addDays(from, 29) };
+  const list = findRecurring(db).map((r) => ({ ...r, group: groupOf(r), coming: r.active ? dates(r.next, r.cadence, window) : [] }));
+  const instalments = findInstalments(db).map((i) => ({ ...i, coming: dates(i.next, 'monthly', window, i.left) }));
+  const cost = (group: RecurringGroup) => {
+    const year = sum(list.filter((r) => r.group === group).map((r) => r.yearly));
+    return { month: mulDiv(year, 1, 12), year };
+  };
+  return {
+    window, list, instalments,
+    totals: { subscriptions: cost('subscriptions'), bills: cost('bills'), instalments: { month: sum(instalments.map((i) => i.monthly)), remaining: sum(instalments.map((i) => i.remaining)) } },
+  };
 }

@@ -1,11 +1,11 @@
 import { addDays, addMonths, monthEnd, type ISODate } from '../../shared/dates.ts';
-import type { Account } from '../../shared/api.ts';
+import type { Account, NetWorth } from '../../shared/api.ts';
 import { all, type Db } from '../db.ts';
 
 interface Known { date: ISODate; balance: number }
 
 /** Balances we know for certain: what statements printed and what the user typed. */
-function knownBalances(db: Db): Map<number, Known[]> {
+export function knownBalances(db: Db): Map<number, Known[]> {
   const rows = all<{ account_id: number; date: string; balance: number }>(db,
     `SELECT account_id, period_end AS date, closing AS balance, 1 AS rank FROM imports WHERE closing IS NOT NULL AND period_end IS NOT NULL
      UNION ALL SELECT account_id, date(period_start, '-1 day'), opening, 0 FROM imports WHERE opening IS NOT NULL AND period_start IS NOT NULL
@@ -53,18 +53,14 @@ export function listAccounts(db: Db): Account[] {
     });
 }
 
-export interface NetWorth {
-  months: { date: ISODate; assets: number; debts: number; net: number }[];
-  carriedBack: string[];
-  unknown: string[];
-}
-
 export function netWorth(db: Db, until: ISODate, count = 12): NetWorth {
   const accounts = listAccounts(db);
   const first = [...knownBalances(db).values()].map((l) => l[0]!.date).sort()[0];
   let dates = Array.from({ length: count }, (_, i) => monthEnd(addMonths(`${until.slice(0, 7)}-01`, i - count + 1)));
-  if (first) dates = dates.filter((d) => d >= first);
+  // The newest month may still be running, so it ends with the data.
+  dates = dates.map((d) => (d > until ? until : d)).filter((d) => !first || d >= first);
   const at = balancesAt(db, dates);
+  let last: number | null = null;
   const months = dates.map((date, i) => {
     let assets = 0, debts = 0;
     for (const a of accounts) {
@@ -72,7 +68,9 @@ export function netWorth(db: Db, until: ISODate, count = 12): NetWorth {
       if (b >= 0) assets += b;
       else debts += b;
     }
-    return { date, assets, debts, net: assets + debts };
+    const net = assets + debts, change = last === null ? null : net - last;
+    last = net;
+    return { date, assets, debts, net, change };
   });
   return {
     months,

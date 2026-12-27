@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import type { LedgerRow } from '../../../shared/api.ts';
 import { CATEGORY } from '../../../shared/categories.ts';
 import { formatDate } from '../../../shared/dates.ts';
-import { formatIDR } from '../../../shared/money.ts';
+import { formatIDR } from '../money.ts';
+import { AccountMark, CategoryMark, hueOf, Mark } from '../marks.tsx';
 import { chosenMerchant, go, useApp, useDb, useParams, Welcome } from '../app.tsx';
 import { Count, ListEnd, useRows, useShown } from '../list.tsx';
 import { AddEntry } from '../entry.tsx';
 import { TxList } from '../tx.tsx';
-import { Button, Card, CategorySelect, Chip, Empty, Filters, Fold, Icon, Input, Money, Notice, PageHead, Spinner, Stale, Tabs, Views } from '../ui.tsx';
+import { Bar, Button, Card, CategorySelect, Chip, Empty, Filters, Fold, Icon, Input, Money, Notice, PageHead, Spinner, Stale, Tabs, Views } from '../ui.tsx';
 import './transactions.css';
 
 export default function Transactions() {
@@ -31,6 +32,8 @@ const HELP = (
     <p>Add entry is for money no statement shows, such as cash. Entries go only into accounts without statements, so they never mix with what a statement says.</p>
     <p>Once a cash account is set up, ATM withdrawals from its start day move into it and stop counting as spending. What you add there counts instead. Count my cash adds the difference between what you have and what the app expects.</p>
     <p>To count a withdrawal as spending after all, open it and choose Not my own transfer.</p>
+    <h3>In and out</h3>
+    <p>These add up the rows below, without transfers between your own accounts. A refund counts as money in here, while the Overview takes it off your spending, so the two can differ.</p>
     <h3>Splitting a transaction</h3>
     <p>Open a transaction and choose Split to spread it over several categories, for example one supermarket bill for groceries and household things. The parts must add up to the whole amount.</p>
   </>
@@ -48,20 +51,29 @@ function All({ params }: { params: URLSearchParams }) {
   const merchant = params.has('merchant') ? chosenMerchant.get() : null, statement = params.get('import');
   const extra = new URLSearchParams({ ...(q && { q }), ...(category && { category }), ...(merchant && { merchant }), ...(statement && { import: statement }) });
   // A statement shows whole, whatever period is chosen for the rest of the app.
-  const { list, error, loading, reload, end } = useRows<LedgerRow, { moneyIn: number; moneyOut: number }>(`transactions?${statement ? '' : `${filter}&`}${extra}`);
+  const { list, error, loading, reload, end } = useRows<LedgerRow, { moneyIn: number; moneyOut: number; movedIn: number; movedOut: number }>(`transactions?${statement ? '' : `${filter}&`}${extra}`);
+  const tools = (
+    <>
+      <CategorySelect hidden value={category} onChange={(id) => setCategory(id ?? '')} none="All categories" options={[['none', 'Needs a category'], ['transfer', 'Own transfers']]} />
+      <Input className="txs-search" type="search" aria-label="Search" before={<Icon name="search" size={16} />} placeholder="Name or amount" value={text} onChange={(e) => setText(e.target.value)} />
+      {(merchant || statement) && <Button icon="close" onClick={() => go('transactions')}>{merchant ? `Only ${list?.rows[0]?.merchant ?? 'one merchant'}` : 'Only one statement'}</Button>}
+    </>
+  );
   return (
     <>
-      {!statement && <Filters />}
-      <div className="filters">
-        <Input className="search" type="search" aria-label="Search" before={<Icon name="search" size={16} />} placeholder="Search name, text or amount" value={text} onChange={(e) => setText(e.target.value)} />
-        <CategorySelect hidden value={category} onChange={(id) => setCategory(id ?? '')} none="All categories" options={[['none', 'Needs a category'], ['transfer', 'Own transfers']]} />
-        {(merchant || statement) && <Button icon="close" onClick={() => go('transactions')}>{merchant ? `Only ${list?.rows[0]?.merchant ?? 'one merchant'}` : 'Only one statement'}</Button>}
-      </div>
+      {statement ? <div className="filters">{tools}</div> : <Filters>{tools}</Filters>}
       {error && <Notice tone="bad" action={<Button onClick={reload}>Try again</Button>}>{error}</Notice>}
       {list ? (
         <Card>
           <Stale when={loading}>
-            <p className="tx-total" role="status"><Count shown={list.rows.length} total={list.total} one="transaction" /><span>In <Money value={list.moneyIn} /></span><span>Out <Money value={list.moneyOut} /></span>{!category && <span className="muted">own transfers included</span>}</p>
+            <div className="txs-sum" role="status">
+              <p><Count shown={list.rows.length} total={list.total} one="transaction" />{list.movedIn + list.movedOut > 0 && <span className="muted">Own transfers not counted: {formatIDR(list.movedIn)} in, {formatIDR(list.movedOut)} out</span>}</p>
+              <dl>
+                <div className="txs-in"><dt>In</dt><dd><Money value={list.moneyIn} /></dd></div>
+                <div className="txs-out"><dt>Out</dt><dd><Money value={list.moneyOut} /></dd></div>
+              </dl>
+              {list.moneyIn + list.moneyOut > 0 && <div className="txs-bar" aria-hidden="true">{([['in', list.moneyIn], ['out', list.moneyOut]] as const).map(([way, v]) => v > 0 && <i key={way} className={`txs-${way}`} style={{ '--v': v } as CSSProperties} />)}</div>}
+            </div>
             <TxList rows={list.rows} empty="Nothing matches. Try a longer period or fewer filters." />
             <ListEnd {...end} />
           </Stale>
@@ -98,6 +110,14 @@ function Needs() {
   if (error) return <Notice tone="bad">{error}</Notice>;
   if (!list) return <Spinner />;
   const id = (g: Group) => g.keys[0]!;
+  const row = (g: Group) => document.getElementById(`sort-${list.indexOf(g)}`);
+  /** The first choice of the next name that is still open, or of the one `step` rows away. */
+  const focus = (g: Group, step?: number) => {
+    const next = step ? rows[rows.indexOf(g) + step] : rows.find((x, i) => i > rows.indexOf(g) && !done[id(x)]);
+    if (!next) return;
+    row(next)?.querySelector<HTMLElement>('.chip')!.focus({ preventScroll: true });
+    row(next)?.scrollIntoView({ block: 'nearest' });
+  };
   // Buttons stay enabled while saving, because a disabled button loses the keyboard focus.
   const settle = async (g: Group, work: () => Promise<Choice | null>) => {
     if (busy) return;
@@ -105,6 +125,7 @@ function Needs() {
     try {
       const choice = await work();
       setDone(({ [id(g)]: _, ...rest }) => (choice ? { ...rest, [id(g)]: choice } : rest));
+      return true;
     } catch { /* already shown */ } finally {
       setBusy(null);
     }
@@ -125,42 +146,48 @@ function Needs() {
     <Card title="Give these a category" sub="One choice covers every past and future transaction with that name. Largest amounts come first."
       aside={finished > 0 && <Button onClick={() => (setList(data), setDone({}))}>Hide {finished} finished</Button>}>
       {share !== null && (
-        <div className="needs-progress">
-          <div className="meter" role="meter" aria-label="Spending with a category" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share}><i style={{ width: `${share}%` }} /></div>
-          <span>{share}% of spending has a category</span>
+        <div className="sort-share">
+          <span><b>{share}%</b>of spending has a category</span>
+          {t!.uncategorised > 0 && <span className="muted">{formatIDR(t!.uncategorised)} without one</span>}
+          <Bar value={share / 100} label={`${share}% of spending has a category`} />
         </div>
       )}
-      {state.suggested > 0 && <Notice action={<Button onClick={() => go('transactions?tab=transfers')}>Review</Button>}>{state.suggested} possible transfers between your own accounts are waiting under Transfers. They count as spending without a category until you decide.</Notice>}
-      {list.length ? <p className="tx-count"><Count shown={rows.length} total={list.length} one="name" /></p> : <Empty>Everything has a category. New names will show up here after the next import.</Empty>}
-      <ul className="needs">
+      {state.suggested > 0 && <Notice action={<Button onClick={() => go('transactions?tab=transfers')}>Review</Button>}>{state.suggested} possible {state.suggested === 1 ? 'transfer' : 'transfers'} between your own accounts {state.suggested === 1 ? 'is' : 'are'} waiting under Transfers. They count as spending without a category until you decide.</Notice>}
+      {list.length ? <p className="txs-count"><Count shown={rows.length} total={list.length} one="name" /><span className="sort-hint"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> choose in a row, <kbd>↑</kbd> <kbd>↓</kbd> move</span></p> : <Empty>Everything has a category. New names will show up here after the next import.</Empty>}
+      <ul className="sort">
         {rows.map((g) => {
           const choice = done[id(g)];
+          const own = !!choice && 'own' in choice;
           const picked = choice && 'category' in choice ? choice.category : null;
           const income = g.received > g.spent;
           const quick = (income ? QUICK.income : g.person ? QUICK.person : QUICK.shop).filter((c) => !state.categories.find((x) => x.id === c)?.hidden);
+          const picks = quick.map((c) => ({ id: c, on: picked === c, name: SHORT[c] && name(c) === CATEGORY.get(c)?.name ? SHORT[c] : name(c), act: () => choose(g, picked === c ? null : c) }));
+          if (g.person) picks.push({ id: 'own', on: own, name: 'Own transfer', act: () => settle(g, async () => {
+            if (own) return clearOwn(g).then(() => null);
+            if (picked) await send('merchants/category', { keys: g.keys, category: null });
+            return { own: (await send<{ transfers: [number | null, number | null][] }>('transfers/mark', { key: g.keys[0] })).transfers };
+          }) });
+          const onKeyDown = (e: KeyboardEvent) => {
+            if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).tagName === 'SELECT') return;
+            const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], pick = picks[Number(e.key) - 1];
+            if (step) return e.preventDefault(), focus(g, step);
+            if (pick && !e.repeat) void pick.act().then((saved) => saved && !pick.on && focus(g));
+          };
           return (
-            <li key={id(g)} className={choice ? 'done' : undefined} aria-busy={busy === id(g)}>
-              <div className="needs-who">
+            <li key={id(g)} id={`sort-${list.indexOf(g)}`} className={choice ? 'done' : undefined} aria-busy={busy === id(g)} onKeyDown={onKeyDown}>
+              <Mark name={g.name} category={picked} moved={own} />
+              <div className="sort-who">
                 <b>{g.name}</b>
-                <small>
-                  {g.count} {g.count === 1 ? 'transaction' : 'transactions'}, last {formatDate(g.last)}
-                  {g.names.length > 1 && ` · ${g.names.length} similar names`}
-                </small>
-                <Fold title="Details">{g.names.length > 1 && <p>{g.names.join(', ')}</p>}<p className="raw">{g.sample}</p></Fold>
+                <Fold title={`${g.count} ${g.count === 1 ? 'transaction' : 'transactions'}, last ${formatDate(g.last)}${g.names.length > 1 ? ` · ${g.names.length} similar names` : ''}`}>{g.names.length > 1 && <p>{g.names.join(', ')}</p>}<p className="raw">{g.sample}</p></Fold>
               </div>
-              <div className="needs-sum">
-                {g.spent > 0 && <span>{formatIDR(g.spent)} out</span>}
-                {g.received > 0 && <span className="money in">{formatIDR(g.received)} in</span>}
-              </div>
-              <div className="needs-pick" role="group" aria-label={`Category for ${g.name}`}>
-                {quick.map((c) => <Chip key={c} aria-pressed={picked === c} onClick={() => choose(g, picked === c ? null : c)}>{SHORT[c] && name(c) === CATEGORY.get(c)?.name ? SHORT[c] : name(c)}</Chip>)}
-                {g.person && <Chip icon="swap" aria-pressed={!!choice && 'own' in choice} onClick={() => settle(g, async () => {
-                  if (choice && 'own' in choice) return clearOwn(g).then(() => null);
-                  if (picked) await send('merchants/category', { keys: g.keys, category: null });
-                  return { own: (await send<{ transfers: [number | null, number | null][] }>('transfers/mark', { key: g.keys[0] })).transfers };
-                })}>My own transfer</Chip>}
+              <div className="sort-pick" role="group" aria-label={`Category for ${g.name}`}>
+                {picks.map((p, i) => <Chip key={p.id} aria-pressed={p.on} aria-keyshortcuts={String(i + 1)} onClick={p.act}><i className={p.id === 'own' ? 'sort-key moved' : 'sort-key'} data-key={i + 1} style={{ '--c': p.id === 'own' ? 'currentColor' : hueOf(p.id) } as CSSProperties} aria-hidden="true" />{p.name}</Chip>)}
                 <CategorySelect value={picked && !quick.includes(picked) ? picked : null} none="More…" label={`Other category for ${g.name}`} onChange={(c) => c && choose(g, c)} />
-                <span className="needs-state" role="status">{choice && <><Icon name="check" size={15} /> {picked ? name(picked) : 'Own transfer'} <Button kind="link" small onClick={(e) => {
+              </div>
+              <div className="sort-sum">
+                {g.spent > 0 && <span className="money">{formatIDR(g.spent)} out</span>}
+                {g.received > 0 && <span className="money in">{formatIDR(g.received)} in</span>}
+                <span className="sort-state" role="status">{choice && <><Icon name="check" size={14} /><span className="sr">{picked ? name(picked) : 'Own transfer'}</span> Saved <Button kind="text" aria-label={`Undo ${g.name}`} onClick={(e) => {
                   e.currentTarget.closest('li')!.querySelector<HTMLElement>('.chip')!.focus(); // this button is about to go away
                   void settle(g, async () => (picked ? await send('merchants/category', { keys: g.keys, category: null }) : await clearOwn(g), null));
                 }}>Undo</Button></>}</span>
@@ -194,14 +221,14 @@ function Transfers() {
   useEffect(() => {
     if (!spot.current) return;
     const { list, at } = spot.current;
-    const row = list.isConnected ? (list.children[at] ?? list.lastElementChild) : document.querySelector('.pair');
+    const row = list.isConnected ? (list.children[at] ?? list.lastElementChild) : document.querySelector('.move');
     if (document.activeElement === document.body) (row?.querySelector('button') ?? document.querySelector<HTMLElement>('#tab-panel .chip[aria-pressed="true"]'))?.focus({ preventScroll: true });
     spot.current = null;
   }, [data]);
   if (error) return <Notice tone="bad">{error}</Notice>;
   if (!data) return <Spinner />;
   const decide = async (list: Transfer[], decision: Decision, said: string) => {
-    const row = document.activeElement?.closest('.pair');
+    const row = document.activeElement?.closest('.move');
     if (row) spot.current = { list: row.parentElement!, at: [...row.parentElement!.children].indexOf(row) };
     setBusy(true);
     try {
@@ -224,12 +251,12 @@ function Transfers() {
           <Batches pairs={review}>{(rows) => [...Map.groupBy(rows, (x) => x.reason)].map(([reason, some]) => {
             const group = review.filter((x) => x.reason === reason); // all of it, also the part that is not on screen yet
             return (
-              <section key={reason} className="pairs">
+              <section key={reason} className="moves">
                 <header><h3>{reason}</h3>{group.length > 1 && <Button disabled={locked} icon="check" onClick={() => decide(group, 'confirmed', `${group.length} transfers confirmed`)}>Confirm all {group.length}</Button>}</header>
                 <ul>{some.map((x) => (
                   <Pair key={x.id} x={x}>
-                    <Button kind="primary" disabled={locked} onClick={() => decide([x], 'confirmed', 'Transfer confirmed')}>Confirm</Button>
-                    <Button disabled={locked} onClick={() => decide([x], 'rejected', 'Counted as income or spending')}>Not a transfer</Button>
+                    <Button small kind="primary" disabled={locked} onClick={() => decide([x], 'confirmed', 'Transfer confirmed')}>Confirm</Button>
+                    <Button small disabled={locked} onClick={() => decide([x], 'rejected', 'Counted as income or spending')}>Not a transfer</Button>
                   </Pair>
                 ))}</ul>
               </section>
@@ -240,10 +267,10 @@ function Transfers() {
       {view === 'applied' && (
         <Card sub="Left out of income and spending, so nothing is counted twice.">
           {!applied.length && <Empty>No transfers yet. They appear once two of your accounts are imported.</Empty>}
-          <Batches pairs={applied}>{(rows) => <ul className="pairs">{rows.map((x) => (
-            <Pair key={x.id} x={x} note={`${x.reason}.`}>
-              {x.status === 'confirmed' && <Button disabled={locked} onClick={() => decide([x], 'undecided', 'Your confirmation was removed')}>Undo</Button>}
-              <Button disabled={locked} onClick={() => decide([x], 'rejected', 'Counted as income or spending')}>Not a transfer</Button>
+          <Batches pairs={applied}>{(rows) => <ul className="moves">{rows.map((x) => (
+            <Pair key={x.id} x={x} why quiet>
+              {x.status === 'confirmed' && <Button small disabled={locked} onClick={() => decide([x], 'undecided', 'Your confirmation was removed')}>Undo</Button>}
+              <Button small disabled={locked} onClick={() => decide([x], 'rejected', 'Counted as income or spending')}>Not a transfer</Button>
             </Pair>
           ))}</ul>}</Batches>
         </Card>
@@ -251,7 +278,7 @@ function Transfers() {
       {view === 'rejected' && (
         <Card sub={rejected.length > 0 && 'You said these are not your own transfers. They count as income and spending.'}>
           {!rejected.length && <p className="muted">No pairs here.</p>}
-          <Batches pairs={rejected}>{(rows) => <ul className="pairs">{rows.map((x) => <Pair key={x.id} x={x}><Button disabled={locked} onClick={() => decide([x], 'undecided', 'Checked again')}>Check again</Button></Pair>)}</ul>}</Batches>
+          <Batches pairs={rejected}>{(rows) => <ul className="moves">{rows.map((x) => <Pair key={x.id} x={x} quiet><Button small disabled={locked} onClick={() => decide([x], 'undecided', 'Checked again')}>Check again</Button></Pair>)}</ul>}</Batches>
         </Card>
       )}
     </>
@@ -259,28 +286,33 @@ function Transfers() {
 }
 
 /** A component of its own, so every view starts with its first batch. */
-function Batches({ pairs, children }: { pairs: Transfer[]; children: (rows: Transfer[]) => React.ReactNode }) {
+function Batches({ pairs, children }: { pairs: Transfer[]; children: (rows: Transfer[]) => ReactNode }) {
   const { rows, end } = useShown(pairs);
   if (!pairs.length) return null;
-  return <><p className="tx-count"><Count shown={rows.length} total={pairs.length} one="pair" /></p>{children(rows)}<ListEnd {...end} /></>;
+  return <><p className="txs-count"><Count shown={rows.length} total={pairs.length} one="pair" /></p>{children(rows)}<ListEnd {...end} /></>;
 }
 
-function Pair({ x, note, children }: { x: Transfer; note?: string; children: React.ReactNode }) {
+/** `why` adds the reason, where no heading gives it. `quiet` keeps the buttons back until the row is pointed at. */
+function Pair({ x, why, quiet, children }: { x: Transfer; why?: boolean; quiet?: boolean; children: ReactNode }) {
   const { state } = useApp();
-  const name = (id: number | null) => state.accounts.find((a) => a.id === id)?.name ?? '';
-  const leg = (side: 'From' | 'To', account: number | null, date: string | null, text: string | null, amount: number | null) => (
-    <div className={date ? 'leg' : 'leg absent'}>
-      <span className="muted">{side}</span>
-      {date ? <><b>{name(account)}</b><Money value={amount!} sign /><small>{formatDate(date)} · {text}</small></> : <small>{ABSENT[x.kind]}</small>}
-    </div>
-  );
-  return (
-    <li className="pair">
-      <div className="legs">{leg('From', x.out_account, x.out_date, x.out_text, x.out_amount)}{leg('To', x.in_account, x.in_date, x.in_text, x.in_amount)}</div>
-      <div className="row">
-        {note && <small className="muted">{x.status === 'confirmed' && !x.reason.startsWith('You ') ? 'Confirmed by you. ' : ''}{note}</small>}
-        {children}
+  const side = (way: 'from' | 'to', id: number | null, date: string | null, text: string | null) => {
+    const account = state.accounts.find((a) => a.id === id);
+    return (
+      <div className={`move-side ${way}${date ? '' : ' absent'}`}>
+        <span className="sr">{way === 'from' ? 'From' : 'To'}</span>
+        {date ? <AccountMark type={account?.type ?? ''} /> : <CategoryMark id={null} />}
+        <span>{date ? <><b>{account?.name}</b><small>{formatDate(date)} · {text}</small></> : <small>{ABSENT[x.kind]}</small>}</span>
       </div>
+    );
+  };
+  const [sent, got] = [x.out_amount === null ? null : -x.out_amount, x.in_amount];
+  return (
+    <li className="move">
+      {side('from', x.out_account, x.out_date, x.out_text)}
+      <div className="move-sent"><Money value={sent ?? got!} /><i className="move-arrow" aria-hidden="true" />{sent !== null && got !== null && sent !== got && <small>{formatIDR(got)} arrived</small>}</div>
+      {why && <small className="move-why">{x.reason}{x.status === 'confirmed' && !x.reason.startsWith('You ') && '. Confirmed by you'}</small>}
+      {side('to', x.in_account, x.in_date, x.in_text)}
+      <div className={quiet ? 'move-acts quiet' : 'move-acts'}>{children}</div>
     </li>
   );
 }

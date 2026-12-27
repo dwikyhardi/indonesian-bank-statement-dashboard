@@ -2,7 +2,7 @@
 import { addMonths, monthEnd, monthStart, type ISODate } from '../../shared/dates.ts';
 import type { CategoryTrend, Trend, TrendMonth, Trends } from '../../shared/api.ts';
 import { mulDiv, sum } from '../../shared/money.ts';
-import { get, type Db } from '../db.ts';
+import { all, get, type Db } from '../db.ts';
 import { buildFlow } from './flow.ts';
 
 export const TREND_MONTHS = 6;
@@ -15,7 +15,7 @@ export function trends(db: Db, accounts: number[]): Trends {
   // The span of the chosen accounts: one whose statements stop earlier must not read as a drop to zero.
   const span = get<{ first: string | null; last: string | null }>(db,
     `SELECT MIN(date) first, MAX(date) last FROM transactions WHERE ? = '[]' OR account_id IN (SELECT value FROM json_each(?))`, JSON.stringify(accounts), JSON.stringify(accounts))!;
-  if (!span.first || !span.last) return { months: [], full: 0, categories: [] };
+  if (!span.first || !span.last) return { months: [], full: 0, categories: [], all: { values: [], average: null, trend: null }, budgeted: [] };
   const { first, last } = span as { first: ISODate; last: ISODate };
   // Statements arrive late, so the year ends with the newest transaction and not with today.
   const months: TrendMonth[] = Array.from({ length: 12 }, (_, i) => addMonths(monthStart(last), i - 11)).filter((m) => monthEnd(m) >= first).map((m) => {
@@ -36,12 +36,14 @@ export function trends(db: Db, accounts: number[]): Trends {
   });
 
   const full = months.flatMap((m, i) => (m.partial ? [] : [i]));
-  const categories = [...found.values()].map((c) => {
-    const of = (list: number[]) => list.map((i) => c.values[i]!);
-    const average = full.length ? mulDiv(sum(of(full)), 1, full.length) : null;
-    return { ...c, total: sum(c.values), average, trend: full.length < TREND_MONTHS ? null : trendOf(of(full.slice(-6, -3)), of(full.slice(-3))) };
-  }).sort((a, b) => b.total - a.total || (a.id < b.id ? -1 : 1));
-  return { months, full: full.length, categories };
+  const read = (values: number[]) => {
+    const of = (list: number[]) => list.map((i) => values[i]!);
+    return { values, average: full.length ? mulDiv(sum(of(full)), 1, full.length) : null, trend: full.length < TREND_MONTHS ? null : trendOf(of(full.slice(-6, -3)), of(full.slice(-3))) };
+  };
+  const categories = [...found.values()].map((c) => ({ ...c, total: sum(c.values), ...read(c.values) })).sort((a, b) => b.total - a.total || (a.id < b.id ? -1 : 1));
+  const together = (list: CategoryTrend[]) => months.map((_, i) => sum(list.map((c) => c.values[i]!)));
+  const limited = new Set(all<{ id: string }>(db, 'SELECT category_id id FROM budgets').map((b) => b.id));
+  return { months, full: full.length, categories, all: read(together(categories)), budgeted: together(categories.filter((c) => limited.has(c.id))) };
 }
 
 /** Three months against the three before them, compared as totals so no rounding decides the word. */
@@ -49,6 +51,9 @@ export function trendOf(earlier: number[], later: number[]): Trend {
   const [a, b] = [sum(earlier), sum(later)];
   const d = b - a;
   const bar = Math.max(mulDiv(a, TREND_SHARE, 100), 3 * TREND_LEAST);
-  const word = d >= bar ? 'rising' : -d >= bar ? 'falling' : 'steady';
+  // One large month, such as a holiday, moves the total of three. A trend also shows in the middle month of each three.
+  const middle = (list: number[]) => [...list].sort((x, y) => x - y)[1]!;
+  const typical = 3 * (middle(later) - middle(earlier));
+  const word = Math.abs(d) < bar ? 'steady' : typical * Math.sign(d) < bar ? 'once' : d > 0 ? 'rising' : 'falling';
   return { word, recent: mulDiv(b, 1, 3), before: mulDiv(a, 1, 3), change: mulDiv(d, 1, 3) };
 }

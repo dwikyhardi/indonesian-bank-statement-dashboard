@@ -3,7 +3,8 @@
 A private personal finance dashboard and expense tracker for your own bank statements. It runs on your
 own computer, reads PDF and CSV statements from BCA, blu by BCA Digital, CIMB Niaga, BRI and, once you
 name the columns, other banks. It shows where the money went: a flow chart from income to merchants, spending and
-budgets, what changed this month, subscriptions, debts, a forecast and net worth.
+budgets, what changed this month, subscriptions, debts, a forecast, savings goals and net worth. Search
+works from anywhere with ⌘K, and one button hides every amount while somebody looks on.
 
 It makes no outside requests, has no analytics and uses no AI service.
 
@@ -13,12 +14,12 @@ tetap di komputer Anda. Tampilan aplikasinya berbahasa Inggris.*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-  <img src="docs/screenshots/overview-light.png" alt="The Overview: what is left over, what changed this month, and a flow chart from salary through accounts to categories and merchants">
+  <img src="docs/screenshots/overview-light.png" alt="The Overview: what is left over, what changed this month, and a flow chart from salary to each category">
 </picture>
 
 | Trends per category | Cash over the next 90 days |
 | --- | --- |
-| ![Each spending category with a bar for every month and whether it is rising, falling or steady](docs/screenshots/trends.png) | ![A line chart of the expected balance, with the lowest point and the usual day-to-day spending](docs/screenshots/forecast.png) |
+| ![Spending per month against the average, and each category with a bar for every month and whether it is rising, falling or steady](docs/screenshots/trends.png) | ![A line chart of the expected balance, with the lowest point and the usual day-to-day spending](docs/screenshots/forecast.png) |
 
 The screenshots show the built-in demo. Every name and amount in them is made up.
 
@@ -178,9 +179,7 @@ requests, amounts in whole sen, and every import still proves itself with its ba
    layout.
 3. **Card due dates and minimum payments**, read from the card statement instead of typed, and shown in
    Forecast. The interest rate too, when the statement prints it.
-4. **Savings goals.** A target and a date, for example an emergency fund, and whether the forecast
-   reaches it.
-5. **Running it on a small server** over Tailscale, to use it from a phone. The steps in
+4. **Running it on a small server** over Tailscale, to use it from a phone. The steps in
    [docs/deploy.md](docs/deploy.md) have not been tried. The bank data then lives on that server's disk,
    so the disk must be encrypted.
 

@@ -1,8 +1,8 @@
 // Making an encrypted backup and restoring one, in the "Your data" tab of Settings.
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError } from '../api.ts';
 import { useApp } from '../app.tsx';
-import { Button, Card, Dialog, Field, Input, Notice } from '../ui.tsx';
+import { Button, Card, Dialog, Field, Icon, Input, Notice, type IconName } from '../ui.tsx';
 
 const LIMIT = 20 * 1024 * 1024;
 
@@ -30,16 +30,21 @@ const base64 = (file: File) => new Promise<string>((done, fail) => {
   r.readAsDataURL(file);
 });
 
+/** One setting or file: what it is on the left, what you can do on the right. */
+export const SettingRow = ({ icon, title, text, children }: { icon: IconName; title: string; text: string; children: ReactNode }) => (
+  <li><span className="mark plain" aria-hidden="true"><Icon name={icon} /></span><div><b>{title}</b><small>{text}</small></div><span className="row">{children}</span></li>
+);
+
 export function Backup() {
   const { mode } = useApp();
   const [open, setOpen] = useState<'make' | 'restore' | null>(null);
   const demo = mode === 'demo';
   return (
     <Card title={demo ? 'Backup of the demo data' : 'Backup'}>
-      <div className="downloads">
-        <Button icon="lock" onClick={() => setOpen('make')}>Encrypted backup…</Button><p>Everything in one file, locked with a password you choose. The safe way to keep a copy.</p>
-        <Button icon="repeat" disabled={demo} onClick={() => setOpen('restore')}>Restore a backup…</Button><p>{demo ? 'Switch to your own data to restore a backup.' : 'Replaces your own data with a backup. A safety copy of your data is kept.'}</p>
-      </div>
+      <ul className="set-rows">
+        <SettingRow icon="lock" title="Encrypted backup" text="Everything in one file, locked with a password you choose. The safe way to keep a copy."><Button kind="primary" onClick={() => setOpen('make')}>Back up…</Button></SettingRow>
+        <SettingRow icon="repeat" title="Restore a backup" text={demo ? 'Switch to your own data to restore a backup.' : 'Replaces your own data with a backup. A safety copy of your data is kept.'}><Button disabled={demo} onClick={() => setOpen('restore')}>Restore…</Button></SettingRow>
+      </ul>
       {open === 'make' && <MakeBackup onClose={() => setOpen(null)} />}
       {open === 'restore' && <Restore onClose={() => setOpen(null)} />}
     </Card>

@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { DebtInput, LedgerRow, Planned } from '../shared/api.ts';
+import type { DebtsReply, LedgerRow, Planned, Spent, SpentCategory } from '../shared/api.ts';
 import { addDays, addMonths, monthEnd, monthStart, todayJakarta } from '../shared/dates.ts';
+import { sum } from '../shared/money.ts';
 import { all, categories, categoryMap, get, run, tx, VERSION } from './db.ts';
 import { closeDb, database, fileOf, onClose } from './databases.ts';
 import { sampleCsv, samplePdf } from './demo-files.ts';
@@ -15,15 +16,16 @@ import { describeLayout } from './import/report.ts';
 import { scanState } from './import/statement.ts';
 import { ImportError, type Mapping, type Statement, type StatementRow } from './import/types.ts';
 import { listAccounts, netWorth } from './logic/balances.ts';
-import { simulate } from './logic/debt.ts';
+import { comparePlans, minimum } from './logic/debt.ts';
 import { buildFlow, flowTransactions } from './logic/flow.ts';
 import { forecast } from './logic/forecast.ts';
-import { findInstalments, findRecurring } from './logic/recurring.ts';
+import { recurringPage } from './logic/recurring.ts';
 import { dataDir, ensureDataDir } from './paths.ts';
 import { accountList, amountOf, categoryOf, changed, COUNTED, date, flowQuery, int, LEDGER, oneOf, page, remember, ROW, str, TYPES, UNSORTED, UserError, type Body, type Ctx, type Mode, type Routes } from './input.ts';
 import { backupRoutes } from './routes/backup.ts';
 import { cashRoutes } from './routes/cash.ts';
 import { categoryRoutes } from './routes/categories.ts';
+import { goalRoutes } from './routes/goals.ts';
 import { PARTS, splitRoutes } from './routes/split.ts';
 import { trendRoutes } from './routes/trends.ts';
 
@@ -116,7 +118,7 @@ export async function api(method: string, route: string, q: URLSearchParams, bod
 
 
 const routes: Routes = {
-  ...splitRoutes, ...categoryRoutes, ...cashRoutes, ...backupRoutes, ...trendRoutes,
+  ...splitRoutes, ...categoryRoutes, ...cashRoutes, ...backupRoutes, ...trendRoutes, ...goalRoutes,
   'GET state': ({ db, mode }) => {
     const span = get<{ first: string | null; last: string | null; n: number }>(db, 'SELECT MIN(date) first, MAX(date) last, COUNT(*) n FROM transactions')!;
     return {
@@ -132,7 +134,7 @@ const routes: Routes = {
     const key = str(q.get('key'), 'Selection', 400);
     const ids = flowTransactions(db, flowQuery(q), key);
     // A split row shows the part of the category chosen, as the transaction list does.
-    const one = /(?:^|>)[cs]:(\w+)/.exec(key)?.[1];
+    const one = /(?:^|>)[csm]:(\w+)/.exec(key)?.[1];
     const [here, hereArgs] = one && categoryMap(db).has(one) ? ['(SELECT SUM(p.amount) FROM parts p WHERE p.transaction_id = l.id AND p.category_id = ?)', [one]] : ['NULL', []];
     const rows = all<LedgerRow>(db, `SELECT ${ROW}, ${PARTS}, ${here} AS here FROM ${LEDGER} WHERE l.id IN (SELECT value FROM json_each(?)) GROUP BY l.id ORDER BY l.date DESC, l.id DESC LIMIT ? OFFSET ?`, ...hereArgs, JSON.stringify(ids), ...page(q));
     return { rows, total: new Set(ids).size };
@@ -156,11 +158,16 @@ const routes: Routes = {
     // A category with spending only in the earlier period still belongs in the comparison.
     const gone = earlier.filter((n) => !now.nodes.some((x) => x.id === n.id)).map((n) => ({ ...n, value: 0 }));
     const budgets = new Map(all<{ category_id: string; monthly: number }>(db, 'SELECT * FROM budgets').map((b) => [b.category_id, b.monthly]));
-    const list = [...now.nodes, ...gone].filter((n) => n.layer === 'category' && (n.kind === 'expense' || n.kind === 'fees' || n.kind === 'todo')).map((n) => ({
-      id: n.id.slice(2), name: n.name, kind: n.kind, value: n.value, before: then.get(n.id) ?? 0, budget: budgets.get(n.id.slice(2)) ?? null,
-      merchants: now.links.filter((l) => l.source === n.id).map((l) => ({ key: l.target, name: now.nodes.find((x) => x.id === l.target)!.name, value: l.value, count: l.count })).sort((a, b) => b.value - a.value).slice(0, 8),
-    })).sort((a, b) => b.value - a.value);
-    return { categories: list, total: list.reduce((t, c) => t + c.value, 0), before: { ...before, total: list.reduce((t, c) => t + c.before, 0) }, budgets: [...budgets].map(([id, monthly]) => ({ id, monthly })) };
+    const list = [...now.nodes, ...gone].filter((n) => n.layer === 'category' && (n.kind === 'expense' || n.kind === 'fees' || n.kind === 'todo')).map((n) => {
+      const merchants = now.links.filter((l) => l.source === n.id && l.target.startsWith('m:')).map((l) => ({ key: l.target.slice(n.id.length + 1), name: now.nodes.find((x) => x.id === l.target)!.name, value: l.value, count: l.count })).sort((a, b) => b.value - a.value).slice(0, 8);
+      return { id: n.id.slice(2), name: n.name, kind: n.kind as SpentCategory['kind'], value: n.value, before: then.get(n.id) ?? 0, budget: budgets.get(n.id.slice(2)) ?? null, merchants, rest: n.value - sum(merchants.map((m) => m.value)) };
+    }).sort((a, b) => b.value - a.value);
+    const limits = [...budgets].map(([id, monthly]) => {
+      const spent = list.find((c) => c.id === id)?.value ?? 0;
+      return { id, monthly, spent, left: monthly - spent };
+    });
+    const [monthly, spent] = [sum(limits.map((l) => l.monthly)), sum(limits.map((l) => l.spent))];
+    return { categories: list, total: sum(list.map((c) => c.value)), before: { ...before, total: sum(list.map((c) => c.before)) }, budgets: limits, budgeted: { monthly, spent, left: monthly - spent } } satisfies Spent;
   },
   'POST budgets': ({ db, b }) => {
     const id = categoryOf(db, b.category);
@@ -198,9 +205,12 @@ const routes: Routes = {
     // In one category, a split transaction counts with its parts in that category only.
     const here = one ? '(SELECT SUM(p.amount) FROM parts p WHERE p.transaction_id = l.id AND p.category_id = ?)' : 'NULL';
     const hereArgs = one ? [one] : [];
-    const total = get<{ n: number; i: number; o: number }>(db, `SELECT COUNT(*) n, COALESCE(SUM(MAX(a, 0)), 0) i, COALESCE(SUM(MIN(a, 0)), 0) o FROM (SELECT COALESCE(${here}, l.amount) a FROM ledger l WHERE ${cond})`, ...hereArgs, ...args)!;
+    // Own transfers are not income or spending, so they are counted apart, except where they are what was asked for: one statement has to add up as the bank printed it.
+    const whole = category === 'transfer' || q.has('import');
+    const total = get<{ n: number; i: number; o: number; mi: number; mo: number }>(db, `SELECT COUNT(*) n, COALESCE(SUM(MAX(a, 0) * c), 0) i, COALESCE(SUM(MIN(a, 0) * c), 0) o, COALESCE(SUM(MAX(a, 0) * (1 - c)), 0) mi, COALESCE(SUM(MIN(a, 0) * (1 - c)), 0) mo
+      FROM (SELECT COALESCE(${here}, l.amount) a, ${whole ? '1' : `(${COUNTED})`} c FROM ledger l WHERE ${cond})`, ...hereArgs, ...args)!;
     const rows = all<LedgerRow>(db, `SELECT ${ROW}, ${PARTS}, ${here} AS here FROM ${LEDGER} WHERE ${cond} GROUP BY l.id ORDER BY l.date DESC, l.time DESC, l.id DESC LIMIT ? OFFSET ?`, ...hereArgs, ...args, ...page(q));
-    return { rows, total: total.n, moneyIn: total.i, moneyOut: -total.o };
+    return { rows, total: total.n, moneyIn: total.i, moneyOut: -total.o, movedIn: total.mi, movedOut: -total.mo };
   },
   'POST transactions/category': ({ db, b }) => {
     const id = int(b.id, 'Transaction'), category = categoryOf(db, b.category);
@@ -289,23 +299,25 @@ const routes: Routes = {
     return { transfers: list.map((t) => (t.amount < 0 ? [t.id, null] : [null, t.id])) };
   },
 
-  'GET recurring': ({ db }) => ({ list: findRecurring(db), instalments: findInstalments(db) }),
+  'GET recurring': ({ db }) => recurringPage(db, todayJakarta()),
   'POST recurring/mark': ({ db, b }) => {
     const key = str(b.key, 'Merchant'), direction = oneOf(b.direction, ['in', 'out'] as const, 'Direction');
     if (b.verdict === null) run(db, 'DELETE FROM recurring_marks WHERE merchant_key = ? AND direction = ?', key, direction);
     else run(db, 'INSERT INTO recurring_marks VALUES (?, ?, ?) ON CONFLICT (merchant_key, direction) DO UPDATE SET verdict = excluded.verdict', key, direction, oneOf(b.verdict, ['yes', 'no'] as const, 'Choice'));
   },
 
-  'GET debts': ({ db, q }) => {
+  'GET debts': ({ db, q }): DebtsReply => {
     const extra = Math.max(0, amountOf(q.get('extra') ?? 0, 'Extra payment'));
     const terms = new Map(all<{ account_id: number; rate_bp: number; rate_period: 'month' | 'year'; min_bp: number; min_amount: number }>(db, 'SELECT * FROM debt_terms').map((t) => [t.account_id, t]));
     const accounts = listAccounts(db).filter((a) => a.type === 'credit' || a.type === 'loan');
     const debts = accounts.map((a) => {
       const t = terms.get(a.id);
-      return { id: a.id, name: a.name, type: a.type, known: a.balance !== null, balanceDate: a.balanceDate, balance: Math.max(0, -(a.balance ?? 0)), ready: !!t, rateBp: t?.rate_bp ?? 0, ratePeriod: t?.rate_period ?? (a.type === 'credit' ? 'month' : 'year'), minBp: t?.min_bp ?? 0, minAmount: t?.min_amount ?? 0 };
+      const first = a.type === 'loan' ? get<{ date: string; balance: number }>(db, 'SELECT date, -balance AS balance FROM balances WHERE account_id = ? ORDER BY date LIMIT 1', a.id) ?? null : null;
+      const d = { id: a.id, name: a.name, type: a.type, known: a.balance !== null, balanceDate: a.balanceDate, balance: Math.max(0, -(a.balance ?? 0)), ready: !!t, rateBp: t?.rate_bp ?? 0, ratePeriod: t?.rate_period ?? (a.type === 'credit' ? 'month' : 'year'), minBp: t?.min_bp ?? 0, minAmount: t?.min_amount ?? 0 };
+      return { ...d, minimum: minimum(d), first };
     });
-    const ready = debts.filter((d) => d.ready && d.balance > 0) as DebtInput[];
-    return { debts, plans: ready.length ? (['minimum', 'avalanche', 'snowball'] as const).map((s) => simulate(ready, extra, s)) : [] };
+    const ready = debts.filter((d) => d.ready && d.balance > 0);
+    return { debts, plans: ready.length ? comparePlans(ready, extra) : [], minimums: sum(ready.map((d) => d.minimum)) };
   },
   'POST debts/terms': ({ db, b }) => {
     const id = int(b.id, 'Debt'), rate = int(b.rateBp, 'Interest rate'), minBp = int(b.minBp, 'Minimum payment'), minAmount = amountOf(b.minAmount, 'Minimum payment');
@@ -434,7 +446,7 @@ const routes: Routes = {
   },
 
   'GET export.json': ({ db, mode }) => {
-    const tables = ['accounts', 'balances', 'imports', 'import_rows', 'transactions', 'parts', 'transfers', 'categories', 'merchants', 'budgets', 'debt_terms', 'recurring_marks', 'planned', 'mappings'];
+    const tables = ['accounts', 'balances', 'imports', 'import_rows', 'transactions', 'parts', 'transfers', 'categories', 'merchants', 'budgets', 'debt_terms', 'recurring_marks', 'planned', 'goals', 'mappings'];
     const data = Object.fromEntries(tables.map((t) => [t, all(db, `SELECT * FROM ${t}`)]));
     return new Reply('application/json', `money-export-${mode}-${todayJakarta()}.json`, Buffer.from(JSON.stringify({ app: 'money-dashboard', version: VERSION, unit: 'sen (1/100 rupiah)', exported: todayJakarta(), ...data }, null, 1)));
   },

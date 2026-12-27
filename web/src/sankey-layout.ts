@@ -1,80 +1,60 @@
-import { sankey, type SankeyLink, type SankeyNode } from 'd3-sankey';
 import type { Flow, FlowLink, FlowNode } from '../../shared/api.ts';
 
-export interface DraftNode { key: string; node: FlowNode; col: number }
-export interface DraftLink { source: string; target: string; value: number; link: FlowLink }
-export type PlacedNode = SankeyNode<DraftNode, DraftLink> & { x0: number; x1: number; y0: number; y1: number };
-export type PlacedLink = SankeyLink<DraftNode, DraftLink> & { width: number; y0: number; y1: number; source: PlacedNode; target: PlacedNode };
-export interface Layout { nodes: PlacedNode[]; links: PlacedLink[] }
+/** A bar with its name. Bands arrive at `x` and leave at `out`; between the two is only the name. */
+export interface Placed { node: FlowNode; x: number; out: number; y: number; h: number; col: number }
+export interface Band { link: FlowLink; from: Placed; to: Placed; y0: number; y1: number; width: number }
+export interface Layout { nodes: Placed[]; bands: Band[]; height: number }
+/** `x` and `out` of each column: sources, accounts, categories, merchants. A column left out is not drawn. */
+export type Columns = Record<FlowNode['layer'], { x: number; out: number } | null>;
 
-/** Sources, then accounts by how many transfers deep they are, then categories, then merchants. */
-export function wholeFlow(flow: Pick<Flow, 'nodes' | 'links'>): { nodes: DraftNode[]; links: DraftLink[] } {
-  const isAccount = new Set(flow.nodes.filter((n) => n.layer === 'account').map((n) => n.id));
-  const depth = new Map<string, number>();
-  const depthOf = (id: string): number => {
-    if (!depth.has(id)) depth.set(id, 1 + Math.max(0, ...flow.links.filter((l) => l.target === id && isAccount.has(l.source)).map((l) => depthOf(l.source))));
-    return depth.get(id)!;
-  };
-  const deepest = Math.max(1, ...[...isAccount].map(depthOf));
-  const col = (n: FlowNode) => (n.layer === 'source' ? 0 : n.layer === 'account' ? depthOf(n.id) : n.layer === 'category' ? deepest + 1 : deepest + 2);
-  return { nodes: flow.nodes.map((node) => ({ key: node.id, node, col: col(node) })), links: flow.links.map((link) => ({ source: link.source, target: link.target, value: link.value, link })) };
-}
-
-export interface Stage { title: string; nodes: DraftNode[]; links: DraftLink[]; total: number }
-
-/** The same flow cut into two-column steps, for screens too narrow for the whole diagram. */
-export function stages(flow: Pick<Flow, 'nodes' | 'links'>): Stage[] {
-  const byId = new Map(flow.nodes.map((n) => [n.id, n]));
-  const steps: [string, FlowNode['layer'], FlowNode['layer']][] = [
-    ['Where money came from', 'source', 'account'], ['Moved between your accounts', 'account', 'account'], ['What it went to', 'account', 'category'], ['Largest merchants', 'category', 'merchant'],
-  ];
-  return steps.map(([title, from, to]) => {
-    const links = flow.links.filter((l) => byId.get(l.source)!.layer === from && byId.get(l.target)!.layer === to);
-    const side = (end: 'source' | 'target', col: number) => [...new Set(links.map((l) => l[end]))].map((id) => {
-      // An account can stand on both sides here, so its size is what this step moves.
-      const value = links.reduce((t, l) => t + (l[end] === id ? l.value : 0), 0);
-      return { key: `${col}|${id}`, node: { ...byId.get(id)!, value }, col };
-    });
-    return {
-      title, nodes: [...side('source', 0), ...side('target', 1)], total: links.reduce((t, l) => t + l.value, 0),
-      links: links.map((link) => ({ source: `0|${link.source}`, target: `1|${link.target}`, value: link.value, link })),
-    };
-  }).filter((s) => s.links.length > 0);
-}
-
-/** Space above and below, so a two-line label on a thin first or last node is not cut off. */
-export const EDGE = 18;
-export function place(draft: { nodes: DraftNode[]; links: DraftLink[] }, box: { width: number; height: number; right: number; pad: number; bar: number }): Layout {
-  const nodes = draft.nodes.map((n) => ({ ...n })), links = draft.links.map((l) => ({ ...l }));
-  // d3-sankey has as many columns as the longest path. Ours can need more, so an empty path
-  // reserves them; without it, merchants would slide into the category column.
-  const last = Math.max(...nodes.map((n) => n.col));
-  const blank = Array.from({ length: last + 1 }, (_, col) => ({ key: `~${col}`, col }) as DraftNode);
-  const run = sankey<DraftNode, DraftLink>()
-    .nodeId((n) => n.key).nodeAlign((n) => (n as unknown as DraftNode).col).nodeWidth(box.bar).nodePadding(box.pad).iterations(40)
-    .extent([[0, EDGE], [box.width - box.right, box.height - EDGE]])({
-      nodes: [...nodes, ...blank],
-      links: [...links, ...blank.slice(1).map((n, i) => ({ source: `~${i}`, target: n.key, value: 0 }) as DraftLink)],
-    });
-  return { nodes: run.nodes.filter((n) => !n.key.startsWith('~')) as PlacedNode[], links: run.links.filter((l) => l.value > 0) as PlacedLink[] };
-}
+export const BAR = 8;
+/** The least height of a row. The name of a source stands above its amount, so it takes two lines. */
+const ROW = 25, SOURCE = 42;
+const GAP = 7, TIGHT = 1;
+/** Money spent comes first, then what is not spending, and what is left closes the list. */
+const RANK: Partial<Record<FlowNode['kind'], number>> = { income: 0, expense: 0, merchant: 0, other: 1, refund: 1, todo: 2, own: 3, fees: 3, debt: 4, savings: 5, drawn: 6, saved: 6 };
+const order = (a: FlowNode, b: FlowNode) => (RANK[a.kind] ?? 0) - (RANK[b.kind] ?? 0) || b.value - a.value || (a.id < b.id ? -1 : 1);
 
 /**
- * How many lines each label gets; nodes without room for one are left out. Larger nodes choose
- * first. `long` names get a second line when the space between their neighbours allows it.
+ * All money passes one bar, and a merchant here belongs to one category. So each column can stand in the order of the
+ * one before it and no two bands cross. Every name gets a row of its own, however small its amount.
  */
-export function readable(nodes: PlacedNode[], line: number, long: (n: PlacedNode) => boolean = () => false): Map<string, 1 | 2> {
-  const out = new Map<string, 1 | 2>();
-  const mid = (n: PlacedNode) => (n.y0 + n.y1) / 2;
-  const free = (n: PlacedNode, lines: 1 | 2) => nodes.every((o) => {
-    const theirs = out.get(o.key);
-    return o === n || o.col !== n.col || !theirs || Math.abs(mid(o) - mid(n)) >= (line * (lines + theirs)) / 2;
-  });
-  const order = [...nodes].sort((a, b) => b.node.value - a.node.value);
-  for (const n of order) {
-    const lines = n.y1 - n.y0 >= 34 ? 2 : 1;
-    if (free(n, lines)) out.set(n.key, lines);
+export function place(flow: Pick<Flow, 'nodes' | 'links'>, columns: Columns, tall: number, top = 0): Layout {
+  const of = (layer: FlowNode['layer']) => (columns[layer] ? flow.nodes.filter((n) => n.layer === layer).sort(order) : []);
+  const [hub] = flow.nodes.filter((n) => n.layer === 'account');
+  if (!hub) return { nodes: [], bands: [], height: top };
+  const scale = tall / hub.value;
+  const nodes: Placed[] = [];
+  const put = (node: FlowNode, middle: number) => nodes.push({ node, ...columns[node.layer]!, y: middle - (node.value * scale) / 2, h: node.value * scale, col: ['source', 'account', 'category', 'merchant'].indexOf(node.layer) });
+  const slot = (n: FlowNode) => Math.max(n.layer === 'source' ? SOURCE : ROW, n.value * scale);
+  const merchants = Map.groupBy(of('merchant'), (n) => flow.links.find((l) => l.target === n.id)!.source);
+  const sum = (list: number[], gap: number) => list.reduce((t, v) => t + v, 0) + gap * Math.max(0, list.length - 1);
+
+  const right = of('category').map((n) => ({ n, inside: merchants.get(n.id) ?? [], room: Math.max(slot(n), sum((merchants.get(n.id) ?? []).map(slot), TIGHT)) }));
+  const left = of('source');
+  const heights = [sum(right.map((r) => r.room), GAP), sum(left.map(slot), GAP), tall];
+  const full = Math.max(...heights);
+  let y = top + (full - heights[0]!) / 2;
+  for (const { n, inside, room } of right) {
+    put(n, y + room / 2);
+    let at = y + (room - sum(inside.map(slot), TIGHT)) / 2;
+    for (const s of inside) (put(s, at + slot(s) / 2), (at += slot(s) + TIGHT));
+    y += room + GAP;
   }
-  for (const n of order) if (out.get(n.key) === 1 && long(n) && free(n, 2)) out.set(n.key, 2);
-  return out;
+  put(hub, top + full / 2);
+  y = top + (full - heights[1]!) / 2;
+  for (const n of left) (put(n, y + slot(n) / 2), (y += slot(n) + GAP));
+
+  // Bands leave and arrive in the order of the bars they lead to.
+  const at = new Map(nodes.map((n) => [n.node.id, n]));
+  const used = new Map<string, number>();
+  const next = (n: Placed, side: string, width: number) => {
+    const key = `${side}${n.node.id}`, from = used.get(key) ?? n.y;
+    used.set(key, from + width);
+    return from + width / 2;
+  };
+  const bands = flow.links.filter((l) => at.has(l.source) && at.has(l.target)).map((link) => ({ link, from: at.get(link.source)!, to: at.get(link.target)! }))
+    .sort((a, b) => a.from.y - b.from.y || a.to.y - b.to.y)
+    .map((b) => { const width = b.link.value * scale; return { ...b, width, y0: next(b.from, 'out ', width), y1: next(b.to, 'in ', width) }; });
+  return { nodes, bands, height: top + full };
 }

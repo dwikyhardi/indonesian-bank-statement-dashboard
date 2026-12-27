@@ -1,0 +1,7 @@
+/* The amount of an entry: the first and largest thing in its dialog. */
+.entry-top { display: grid; gap: 14px; }
+.entry-top .segmented { width: 100%; }
+.control.entry-amount > input { height: 68px; font-size: 34px; line-height: 1.2; font-weight: 700; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.control.entry-amount > .lead { left: 16px; font-size: 18px; font-weight: 600; }
+.control.entry-amount > .lead ~ input { padding-left: 50px; }
+.entry-amount > input::placeholder { color: color-mix(in srgb, var(--ink-2) 72%, var(--surface)); }

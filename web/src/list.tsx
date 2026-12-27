@@ -61,7 +61,7 @@ export function ListEnd({ left, onMore, busy = false, error = null }: End) {
   if (left <= 0) return null;
   // The button goes away when it is pressed, so the keyboard stays here.
   const retry = () => (ref.current!.focus({ preventScroll: true }), onMore());
-  return <div ref={ref} className="list-end" tabIndex={-1}>{error ? <Notice tone="bad" action={<Button onClick={retry}>Load more</Button>}>{error}</Notice> : <Spinner />}</div>;
+  return <div ref={ref} className="list-end" tabIndex={-1}>{error ? <Notice tone="bad" action={<Button onClick={retry}>Load more</Button>}>{error}</Notice> : <Spinner rows={2} />}</div>;
 }
 
 /** Goes above a list: "100 of 1.287 transactions". */

@@ -1,7 +1,8 @@
 import { mulDiv } from '../../shared/money.ts';
-import type { DebtInput, DebtPlan } from '../../shared/api.ts';
+import type { DebtInput, DebtPlan, DebtsReply } from '../../shared/api.ts';
 
 const LIMIT = 600;
+export const minimum = (d: DebtInput) => Math.max(mulDiv(d.balance, d.minBp, 10_000), d.minAmount);
 
 /**
  * Month by month: interest is added, every debt gets its minimum, and what is left of the monthly
@@ -10,7 +11,6 @@ const LIMIT = 600;
 export function simulate(debts: DebtInput[], extra: number, strategy: DebtPlan['strategy']): DebtPlan {
   const left = debts.filter((d) => d.balance > 0).map((d) => ({ ...d, left: d.balance }));
   const interestOf = (d: DebtInput, balance: number) => mulDiv(balance, d.rateBp, d.ratePeriod === 'year' ? 120_000 : 10_000);
-  const minimum = (d: DebtInput) => Math.max(mulDiv(d.balance, d.minBp, 10_000), d.minAmount);
   const budget = left.reduce((t, d) => t + minimum(d), 0) + (strategy === 'minimum' ? 0 : extra);
   const monthlyRate = (d: DebtInput) => (d.ratePeriod === 'year' ? d.rateBp : d.rateBp * 12);
   const order = [...left].sort((a, b) => (strategy === 'snowball' ? a.balance - b.balance || monthlyRate(b) - monthlyRate(a) : monthlyRate(b) - monthlyRate(a) || a.balance - b.balance));
@@ -40,4 +40,11 @@ export function simulate(debts: DebtInput[], extra: number, strategy: DebtPlan['
   }
   const cleared = left.every((d) => d.left === 0);
   return { strategy, months: cleared ? month : null, interest, paid, payoff: debts.map((d) => ({ id: d.id, month: payoff.get(d.id) ?? (d.balance > 0 ? null : 0) })), series };
+}
+
+/** The three plans side by side. */
+export function comparePlans(debts: DebtInput[], extra: number): DebtsReply['plans'] {
+  const least = simulate(debts, extra, 'minimum');
+  return [least, simulate(debts, extra, 'avalanche'), simulate(debts, extra, 'snowball')]
+    .map((p) => ({ ...p, saved: p.months === null || least.months === null ? null : least.interest - p.interest }));
 }

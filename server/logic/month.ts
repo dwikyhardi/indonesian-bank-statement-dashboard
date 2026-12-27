@@ -3,6 +3,7 @@ import type { MonthChange, MonthReview, TrendMonth } from '../../shared/api.ts';
 import { addDays, monthEnd } from '../../shared/dates.ts';
 import { mulDiv, sum } from '../../shared/money.ts';
 import { all, type Db } from '../db.ts';
+import { buildFlow } from './flow.ts';
 import { findRecurring } from './recurring.ts';
 import { TREND_LEAST, TREND_SHARE, trends } from './trends.ts';
 
@@ -33,12 +34,18 @@ export function monthReview(db: Db, accounts: number[]): MonthReview | null {
 
   const budgets = new Map(all<{ category_id: string; monthly: number }>(db, 'SELECT * FROM budgets').map((b) => [b.category_id, b.monthly]));
   const changes: MonthChange[] = [];
+  // The same flow as the trends, so refunds, own transfers and split parts count the same way here.
+  const spent = buildFlow(db, { from: month, to: end, accounts, maxCategories: 1000, maxMerchants: 100_000 });
+  const topOf = (id: string) => {
+    const [best] = spent.nodes.filter((n) => n.kind === 'merchant' && n.id.startsWith(`m:${id}:`)).sort((a, b) => b.value - a.value || (a.id < b.id ? -1 : 1));
+    return best ? { name: best.name, value: best.value } : null;
+  };
   for (const c of categories) {
     if (c.kind === 'todo') continue; // it says how much is sorted, not what was bought
     const value = c.values[at]!, usual = usually(c.values), change = value - usual;
     const over = Math.max(0, value - (budgets.get(c.id) ?? Infinity));
     const moved = Math.abs(change) >= Math.max(mulDiv(usual, TREND_SHARE, 100), TREND_LEAST);
-    if (over || (moved && (change > 0 || !missing.length))) changes.push({ id: c.id, name: c.name, value, usual, change, over });
+    if (over || (moved && (change > 0 || !missing.length))) changes.push({ id: c.id, name: c.name, value, usual, change, over, budget: budgets.get(c.id) ?? null, top: topOf(c.id) });
   }
   // Over a budget first, then what cost more, then what cost less; the largest of each first.
   const rank = (c: MonthChange) => (c.over ? 0 : c.change > 0 ? 1 : 2);

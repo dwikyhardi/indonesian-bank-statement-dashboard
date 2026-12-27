@@ -130,6 +130,12 @@ CREATE VIEW entries AS
   SELECT l.id, NULL AS part_id, l.account_id, l.date, l.amount, l.category, l.merchant_key, l.merchant, l.hint, l.instalment_no, l.entered FROM ledger l WHERE NOT l.split
   UNION ALL
   SELECT l.id, p.id, l.account_id, l.date, p.amount, p.category_id, l.merchant_key, l.merchant, l.hint, l.instalment_no, l.entered FROM parts p JOIN ledger l ON l.id = p.transaction_id;
+`, `
+-- A savings goal is the balance of one account, so no money can count for two goals.
+CREATE TABLE goals (
+  account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, target INTEGER NOT NULL CHECK (target > 0), due TEXT
+) STRICT;
 `];
 export const VERSION = STEPS.length;
 

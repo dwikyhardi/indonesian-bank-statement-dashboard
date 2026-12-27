@@ -118,6 +118,7 @@ export function seedDemo(db: Db, today: ISODate): void {
     run(db, 'INSERT INTO debt_terms VALUES (?, 1450, ?, 0, ?)', loan, 'year', 985_000 * RP);
     for (const [id, v] of [['food', 1_500_000], ['groceries', 1_200_000], ['shopping', 1_500_000], ['transport', 700_000], ['entertainment', 300_000]] as const) run(db, 'INSERT INTO budgets VALUES (?, ?)', id, v * RP);
     run(db, 'INSERT INTO planned (name, amount, cadence, next_date) VALUES (?, ?, ?, ?)', 'Vehicle tax', -420_000 * RP, 'once', addDays(end, 38));
+    run(db, 'INSERT INTO goals VALUES (?, ?, ?, ?), (?, ?, ?, ?)', savings, 'Emergency fund', 50_000_000 * RP, monthEnd(addMonths(end, 13)), gold, 'House deposit', 40_000_000 * RP, monthEnd(addMonths(end, 25)));
     // Someone who has used the app for a while: what the rules cannot know is sorted, and two names are left to try it on.
     for (const [text, category] of [['TRANSFER KE KOST MELATI CONTOH', 'housing'], ['TRANSFER KE IBU CONTOH', 'family'], ['STUDIO KEBUGARAN REKAAN', 'care'], ['QRIS PASAR SEGAR CONTOH', 'groceries']] as const) remember(db, identify(text, -1).key, category);
     setSetting(db, 'demo', '1');

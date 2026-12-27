@@ -73,3 +73,18 @@ test('with one full month there is nothing to compare', () => {
   put(db, addAccount(db, 'Rekening Contoh'), statement([['2026-05-01', 'ALFAMART', -50_000], ['2026-05-31', 'ALFAMART', -50_000]]));
   assert.equal(monthReview(db, []), null);
 });
+
+test('what went up names where most of it was spent, without refunds and own transfers', () => {
+  const { db, bank } = months([...every('ALFAMART', [400_000, 400_000, 400_000, 500_000]), ['2026-05-12', 'HYPERMART', -700_000], ['2026-05-14', 'HYPERMART', -900_000], ['2026-05-15', 'REFUND HYPERMART', 1_400_000], ['2026-05-20', 'INDOMARET', -450_000]]);
+  assert.deepEqual(monthReview(db, [])!.changes.map((c) => [c.id, c.top!.name, c.top!.value / RP]), [['groceries', 'Alfamart', 500_000]]);
+  // The larger payment went to an own account, so it is not what became dearer.
+  put(db, bank, statement([['2026-05-22', 'HYPERMART', -950_000]]));
+  assert.equal(monthReview(db, [])!.changes[0]!.top!.name, 'Hypermart');
+  run(db, "INSERT INTO transfers (out_id, status, kind, reason) SELECT id, 'confirmed', 'own', 'Contoh' FROM transactions WHERE date = '2026-05-22'");
+  assert.deepEqual(monthReview(db, [])!.changes[0]!.top, { name: 'Alfamart', value: 500_000 * RP });
+  // A split purchase counts with the part that belongs to the category.
+  const id = Number(run(db, "INSERT INTO transactions (account_id, date, description, canonical, amount, merchant_key, merchant) VALUES (?, '2026-05-21', 'TOKO REKAAN', 'x', ?, 'TOKO REKAAN', 'Toko Rekaan')", bank, -900_000 * RP).lastInsertRowid);
+  run(db, "INSERT INTO parts (transaction_id, amount, category_id) VALUES (?, ?, 'groceries'), (?, ?, 'health')", id, -550_000 * RP, id, -350_000 * RP);
+  const top = Object.fromEntries(monthReview(db, [])!.changes.map((c) => [c.id, c.top!.value / RP]));
+  assert.deepEqual(top, { groceries: 550_000, health: 350_000 });
+});

@@ -1,12 +1,15 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { addMonths, formatDate, formatMonth, monthEnd, monthStart } from '../../shared/dates.ts';
-import { formatIDR } from '../../shared/money.ts';
+import { formatIDR } from './money.ts';
 import { go, useApp, useRoute } from './app.tsx';
-import { Button, Check, Chip, Icon, Input, Select, Stepper } from './controls.tsx';
+import { Button, Check, Chip, Icon, IconButton, Input, Menu, Segmented, Select, Stepper } from './controls.tsx';
 
 export * from './controls.tsx';
 
-export const Spinner = () => <div className="loading" role="status"><span className="spin" /> Loading…</div>;
+/** Holds the place of what is loading. It shows after a moment, so a quick answer does not flicker. `rows` is the number of grey lines. */
+export const Spinner = ({ rows = 5 }: { rows?: number }) => (
+  <div className="loading" role="status"><span className="sr">Loading…</span>{Array.from({ length: rows }, (_, i) => <i key={i} style={{ '--w': `${[62, 88, 74, 94, 56][i % 5]}%` } as CSSProperties} />)}</div>
+);
 export const Notice = ({ tone = 'info', children, action }: { tone?: 'info' | 'warn' | 'bad' | 'good'; children: ReactNode; action?: ReactNode }) => (
   <div className={`notice ${tone}`} role={tone === 'bad' ? 'alert' : undefined}><Icon name={tone === 'good' ? 'check' : tone === 'info' ? 'info' : 'warn'} /><div>{children}</div>{action}</div>
 );
@@ -23,7 +26,7 @@ export function PageHead({ title, sub, help, children }: { title: string; sub?: 
   return (
     <header className="page-head">
       <div><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
-      {(help || children) && <div className="row">{children}{help && <Button kind="ghost" icon="info" onClick={() => setOpen(true)}>How this works</Button>}</div>}
+      {(help || children) && <div className="row">{children}{help && <IconButton icon="info" label="How this works" onClick={() => setOpen(true)} />}</div>}
       {open && <Drawer title="How this works" sub={title} onClose={() => setOpen(false)}><div className="help">{help}</div></Drawer>}
     </header>
   );
@@ -66,10 +69,23 @@ export const Views = <T extends string>({ label, value, options, onChange }: { l
 export function AsTable({ title, children }: { title: string; children: ReactNode | ((close: () => void) => ReactNode) }) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
-  return <><Button onClick={() => setOpen(true)}>Show as a table</Button>{open && <Drawer title={title} onClose={close}>{typeof children === 'function' ? children(close) : children}</Drawer>}</>;
+  return <><IconButton icon="table" label="Show as a table" onClick={() => setOpen(true)} />{open && <Drawer title={title} onClose={close}>{typeof children === 'function' ? children(close) : children}</Drawer>}</>;
 }
-export const Stat = ({ label, value, note, big }: { label: ReactNode; value: ReactNode; note?: ReactNode; big?: boolean }) => (
-  <div className={big ? 'stat big' : 'stat'}><span>{label}</span><b>{value}</b>{note && <small>{note}</small>}</div>
+/** The one large amount of a page. Each digit rolls to its new value, so a change is seen where it happens. */
+export function BigMoney({ value }: { value: number }) {
+  const text = formatIDR(value);
+  const [, sign, digits] = /^(\u2212?)Rp(.*)$/.exec(text)!;
+  return (
+    <span className="big-money">
+      <span className="sr">{text}</span>
+      <span aria-hidden="true">{sign}<small>Rp</small>{[...digits!].map((ch, i, a) => /\d/.test(ch)
+        ? <span key={a.length - i} className="digit" style={{ '--d': ch } as CSSProperties}><span>{'0123456789'.split('').map((d) => <i key={d}>{d}</i>)}</span></span>
+        : <span key={a.length - i}>{ch}</span>)}</span>
+    </span>
+  );
+}
+export const Stat = ({ label, value, note }: { label: ReactNode; value: ReactNode; note?: ReactNode }) => (
+  <div className="stat"><span>{label}</span><b>{value}</b>{note && <small>{note}</small>}</div>
 );
 /** An amount in a table or list. `sign` shows + and −; green is only for money coming in. */
 export const Money = ({ value, sign, strong }: { value: number; sign?: boolean; strong?: boolean }) => (
@@ -90,6 +106,8 @@ export function Dialog({ title, sub, onClose, children, className = 'modal' }: {
   useLayoutEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
+    // React focuses before the dialog is open, which does nothing.
+    d.querySelector<HTMLElement>('[data-focus]')?.focus();
     return () => d.close();
   }, []);
   return (
@@ -113,37 +131,45 @@ export function CategorySelect({ value, onChange, label = 'Category', none = 'Ne
   );
 }
 
+/** "Jun – Nov 2026" for whole months, otherwise both dates. */
+export function periodName({ from, to }: { from: string; to: string }): string {
+  if (from !== monthStart(from) || to !== monthEnd(to)) return `${formatDate(from)} – ${formatDate(to)}`;
+  if (from.slice(0, 7) === to.slice(0, 7)) return formatMonth(from);
+  return `${from.slice(0, 4) === to.slice(0, 4) ? formatMonth(from).slice(0, 3) : formatMonth(from)} – ${formatMonth(to)}`;
+}
+
 /** The one filter row: period first, then accounts. Everything below it follows. */
 export function Filters({ children }: { children?: ReactNode }) {
   const { state, period, setPeriod, accounts, setAccounts } = useApp();
   const last = state.last ?? state.today;
   const back = (n: number) => ({ from: addMonths(monthStart(last), 1 - n), to: monthEnd(last) });
   const year = last.slice(0, 4);
-  const presets: [string, string, { from: string; to: string }][] = [
-    ['1m', `Latest month (${formatMonth(last)})`, back(1)], ['3m', 'Last 3 months', back(3)], ['6m', 'Last 6 months', back(6)], ['12m', 'Last 12 months', back(12)],
-    ['year', `Year ${year}`, { from: `${year}-01-01`, to: `${year}-12-31` }], ['all', 'Everything', { from: state.first ?? last, to: last }],
+  const presets: [string, string, string, { from: string; to: string }][] = [
+    ['1m', '1M', `Latest month, ${formatMonth(last)}`, back(1)], ['3m', '3M', 'Last 3 months', back(3)], ['6m', '6M', 'Last 6 months', back(6)], ['12m', '1Y', 'Last 12 months', back(12)], ['all', 'All', 'Everything', { from: state.first ?? last, to: last }],
   ];
-  const oneMonth = period.from === monthStart(period.from) && period.to === monthEnd(period.from);
   const shift = (n: number) => {
-    const from = addMonths(monthStart(period.from), n);
+    const end = monthStart(period.to);
+    // From a longer period, or one that ends inside a month, one step on is that last month itself.
+    const from = n > 0 && (period.from !== end || period.to !== monthEnd(end)) ? end : addMonths(end, n);
     setPeriod({ preset: 'month', from, to: monthEnd(from) });
   };
   return (
     <div className="filters">
-      <Select aria-label="Period" value={presets.some((p) => p[0] === period.preset) ? period.preset : oneMonth ? 'month' : 'custom'} onChange={(id) => {
-        const p = presets.find((x) => x[0] === id);
-        if (p) setPeriod({ preset: p[0], ...p[2] });
-        else if (id === 'month') setPeriod({ preset: 'month', from: monthStart(last), to: monthEnd(last) });
-        else setPeriod({ ...period, preset: 'custom' });
-      }} options={[...presets.map(([id, name]) => [id, name] as const), ['month', 'One month…'], ['custom', 'Custom dates…']]} />
-      {period.preset === 'month' || (oneMonth && period.preset !== 'custom') ? (
-        <Stepper unit="month" last={period.to >= monthEnd(last)} onStep={shift}>{formatMonth(period.from)}</Stepper>
-      ) : period.preset === 'custom' ? (
-        <span className="dates">
-          <Input type="date" aria-label="From" value={period.from} max={period.to} onChange={(e) => e.target.value && setPeriod({ ...period, from: e.target.value })} />
-          <Input type="date" aria-label="To" value={period.to} min={period.from} onChange={(e) => e.target.value && setPeriod({ ...period, to: e.target.value })} />
-        </span>
-      ) : <span className="muted range">{formatDate(period.from)} to {formatDate(period.to)}</span>}
+      <Segmented label="Period" value={presets.find((p) => p[0] === period.preset)?.[0] ?? null} options={presets.map(([id, short, full]) => [id, short, full] as const)} onChange={(id) => setPeriod({ preset: id, ...presets.find((p) => p[0] === id)![3] })} />
+      <Menu icon="date" label={`Dates: ${periodName(period)}`} name={periodName(period)}>
+        {() => (
+          <div className="dates">
+            <span className="label">One month</span>
+            <Stepper unit="month" last={period.to >= monthEnd(last)} onStep={shift}>{formatMonth(period.to)}</Stepper>
+            <span className="label">From and to</span>
+            <span className="row">
+              <Input type="date" aria-label="From" value={period.from} max={period.to} onChange={(e) => e.target.value && setPeriod({ ...period, preset: 'custom', from: e.target.value })} />
+              <Input type="date" aria-label="To" value={period.to} min={period.from} onChange={(e) => e.target.value && setPeriod({ ...period, preset: 'custom', to: e.target.value })} />
+            </span>
+            <Button onClick={() => setPeriod({ preset: 'year', from: `${year}-01-01`, to: `${year}-12-31` })}>All of {year}</Button>
+          </div>
+        )}
+      </Menu>
       <AccountPicker accounts={state.accounts.filter((a) => a.transactions > 0)} chosen={accounts} onChange={setAccounts} />
       {children}
     </div>
@@ -151,12 +177,6 @@ export function Filters({ children }: { children?: ReactNode }) {
 }
 
 export function AccountPicker({ accounts, chosen, onChange }: { accounts: { id: number; name: string }[]; chosen: number[]; onChange: (ids: number[]) => void }) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const close = (e: Event) => ref.current?.open && !ref.current.contains(e.target as Node) && (ref.current.open = false);
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, []);
   if (accounts.length < 2) return null;
   const on = (id: number) => !chosen.length || chosen.includes(id);
   const toggle = (id: number) => {
@@ -164,12 +184,13 @@ export function AccountPicker({ accounts, chosen, onChange }: { accounts: { id: 
     onChange(next.length === accounts.length || !next.length ? [] : next);
   };
   return (
-    <details className="picker" ref={ref} onKeyDown={(e) => e.key === 'Escape' && ref.current && (ref.current.open = false)}>
-      <summary className="control"><span>{chosen.length ? (chosen.length === 1 ? accounts.find((a) => a.id === chosen[0])?.name : `${chosen.length} accounts`) : 'All accounts'}</span><Icon name="open" size={16} /></summary>
-      <div>
-        <Button kind="link" disabled={!chosen.length} onClick={() => onChange([])}>Show all accounts</Button>
-        {accounts.map((a) => <Check key={a.id} checked={on(a.id)} onChange={() => toggle(a.id)}>{a.name}<Button kind="link" small onClick={() => onChange([a.id])}>only</Button></Check>)}
-      </div>
-    </details>
+    <Menu label="Accounts" name={chosen.length ? (chosen.length === 1 ? accounts.find((a) => a.id === chosen[0])?.name : `${chosen.length} accounts`) : 'All accounts'}>
+      {() => (
+        <>
+          <Button kind="link" disabled={!chosen.length} onClick={() => onChange([])}>Show all accounts</Button>
+          {accounts.map((a) => <Check key={a.id} checked={on(a.id)} onChange={() => toggle(a.id)}>{a.name}<Button kind="link" small onClick={() => onChange([a.id])}>only</Button></Check>)}
+        </>
+      )}
+    </Menu>
   );
 }

@@ -42,6 +42,7 @@ test('one month of the trend is that month on the Spending tab, for all accounts
       const want = Object.fromEntries(s.categories.filter((c: { value: number }) => c.value).map((c: { id: string; value: number }) => [c.id, c.value]));
       const got = Object.fromEntries(t.categories.filter((c: { values: number[] }) => c.values[i]).map((c: { id: string; values: number[] }) => [c.id, c.values[i]]));
       assert.deepEqual(got, want, m.month);
+      assert.deepEqual([t.all.values[i], t.budgeted[i]], [s.total, s.budgeted.spent], m.month);
     }
     totals.push(t.categories.reduce((n: number, c: { total: number }) => n + c.total, 0));
   }
@@ -79,7 +80,7 @@ test('the year ends with the newest transaction, and months before the data are 
   const long = shop('2025-01-01', Array(18).fill(500_000), '2026-06-30');
   const t = trends(long.db, []);
   assert.deepEqual([t.months[0]!.month, t.months.at(-1)!.month, t.months.length, t.full], ['2025-07-01', '2026-06-01', 12, 12]);
-  assert.deepEqual(trends(memory(), []), { months: [], full: 0, categories: [] });
+  assert.deepEqual(trends(memory(), []), { months: [], full: 0, categories: [], all: { values: [], average: null, trend: null }, budgeted: [] });
 });
 
 test('fewer than 6 full months gives no trend', () => {
@@ -103,6 +104,10 @@ test('a clear rise is rising, a clear fall falling, and a small or flat one stea
   // 14% of a large amount is not enough.
   assert.equal(trendOf(rp(10_000_000), rp(11_400_000)).word, 'steady');
   assert.equal(trendOf(rp(0), rp(0)).word, 'steady');
+  // One holiday is not a trend, whichever half it falls in; two dear months out of three are.
+  assert.equal(trendOf([0, 3_800_000_00, 0], [0, 0, 0]).word, 'once');
+  assert.equal(trendOf([200_000_00, 200_000_00, 200_000_00], [200_000_00, 3_000_000_00, 200_000_00]).word, 'once');
+  assert.equal(trendOf([200_000_00, 200_000_00, 200_000_00], [200_000_00, 900_000_00, 900_000_00]).word, 'rising');
 });
 
 test('categories come largest first, with 0 for a month without spending', () => {
@@ -110,4 +115,16 @@ test('categories come largest first, with 0 for a month without spending', () =>
   run(db, "UPDATE transactions SET own_category = 'transport' WHERE id = 2");
   const t = trends(db, []);
   assert.deepEqual(t.categories.map((c) => [c.id, c.values]), [['groceries', [100_000_00, 0, 100_000_00]], ['transport', [0, 100_000_00, 0]]]);
+});
+
+test('the Spending tab says what each budget has left, and what its merchants leave out', async () => {
+  const { last } = await ok('demo/state');
+  await call('/api/demo/budgets', { body: { category: 'taxes', monthly: 250_000_00 } }); // nothing is spent on it
+  const s = await ok(`demo/spending?from=${last.slice(0, 7)}-01&to=${monthEnd(last)}`);
+  const of = (id: string) => s.budgets.find((b: { id: string }) => b.id === id);
+  assert.deepEqual(of('taxes'), { id: 'taxes', monthly: 250_000_00, spent: 0, left: 250_000_00 });
+  assert.ok(of('shopping').left < 0);
+  for (const b of s.budgets) assert.equal(b.left, b.monthly - (s.categories.find((c: { id: string }) => c.id === b.id)?.value ?? 0));
+  assert.equal(s.budgeted.left, s.budgets.reduce((n: number, b: { left: number }) => n + b.left, 0));
+  for (const c of s.categories) assert.equal(c.merchants.reduce((n: number, m: { value: number }) => n + m.value, c.rest), c.value);
 });

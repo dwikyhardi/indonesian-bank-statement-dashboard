@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import type { DebtInput } from '../shared/api.ts';
 import { get, run } from '../server/db.ts';
 import { balancesAt, netWorth } from '../server/logic/balances.ts';
-import { simulate } from '../server/logic/debt.ts';
+import { comparePlans, simulate } from '../server/logic/debt.ts';
 import { forecast } from '../server/logic/forecast.ts';
-import { findInstalments, findRecurring } from '../server/logic/recurring.ts';
+import { findInstalments, findRecurring, recurringPage } from '../server/logic/recurring.ts';
 import { findGaps } from '../server/import/commit.ts';
 import { addAccount, memory, put, statement } from './helpers.ts';
 
@@ -33,6 +33,13 @@ test('avalanche never costs more than snowball, and both beat minimum payments',
   assert.equal(s!.payoff.find((x) => x.id === 2)!.month! < a!.months!, true);
 });
 
+test('interest saved is counted against the minimum, and unknown when that never ends', () => {
+  const plans = comparePlans([debt(1, 5_000_000, 175, 250_000)], 500_000_00);
+  const [least, best] = plans;
+  assert.deepEqual([least!.saved, best!.saved], [0, least!.interest - best!.interest]);
+  assert.deepEqual(comparePlans([debt(1, 10_000_000, 300, 100_000)], 500_000_00).map((p) => p.saved), [null, null, null]);
+});
+
 test('a payment below the interest is called never-ending, not a number', () => {
   const p = simulate([debt(1, 10_000_000, 300, 100_000)], 0, 'minimum');
   assert.equal(p.months, null);
@@ -51,6 +58,21 @@ test('subscriptions: found, price change noticed, stopped ones marked, weekly gr
   assert.deepEqual([netflix.change, netflix.changed, netflix.steady], [3300000, '2026-04-09', true]);
   assert.equal(r.find((x) => x.name === 'Vidio')!.active, false);
   assert.equal(r.some((x) => x.name === 'Indomaret'), false);
+});
+
+test('the page Subscriptions gets its lists, totals and the next 30 days from the server', () => {
+  const db = memory();
+  const a = addAccount(db, 'A');
+  put(db, a, statement([...monthly('NETFLIX.COM', [-100, -100, -100, -100, -100], 1), ...monthly('PLN TOKEN LISTRIK', [-300, -300, -300, -300, -300]), ...monthly('VIDIO', [-49, -49, -49]),
+    ...['02', '09', '16', '23', '30'].map((d) => [`2026-05-${d}`, 'SPOTIFY', -10] as [string, string, number])]));
+  const old = recurringPage(db, '2026-12-20');
+  const got = (r: typeof old) => r.list.map((x) => [x.name, x.group, x.coming]);
+  // Old statements: the window follows the last one. Weekly comes back several times.
+  assert.deepEqual(old.window, { from: '2026-05-31', to: '2026-06-29' });
+  assert.deepEqual(got(old).sort(), [['Netflix', 'subscriptions', ['2026-06-01']], ['PLN', 'bills', ['2026-06-09']], ['Spotify', 'subscriptions', ['2026-06-06', '2026-06-13', '2026-06-20', '2026-06-27']], ['Vidio', 'stopped', []]]);
+  // Fresh statements: it starts today, and a date before that is left out. 30 days can hold the same day of two months.
+  assert.deepEqual(recurringPage(db, '2026-06-02').list.find((x) => x.name === 'Netflix')!.coming, ['2026-07-01']);
+  assert.deepEqual(old.totals, { subscriptions: { month: 14333, year: 172000 }, bills: { month: 30000, year: 360000 }, instalments: { month: 0, remaining: 0 } });
 });
 
 test('a bill that differs every month is not a price change', () => {
@@ -77,7 +99,9 @@ test('balances start from statements and move with later entries', () => {
   assert.deepEqual(at, [1000, 900, 950]);
   run(db, 'INSERT INTO balances VALUES (?, ?, ?)', addAccount(db, 'Loan', 'loan'), '2026-05-31', -40000);
   const n = netWorth(db, '2026-06-30', 2);
-  assert.deepEqual(n.months.map((m) => [m.assets, m.debts, m.net]), [[90000, -40000, 50000], [95000, -40000, 55000]]);
+  assert.deepEqual(n.months.map((m) => [m.assets, m.debts, m.net, m.change]), [[90000, -40000, 50000, null], [95000, -40000, 55000, 5000]]);
+  // A month that is still running ends with the data, not in the future.
+  assert.deepEqual(netWorth(db, '2026-06-05', 2).months.map((m) => [m.date, m.net]), [['2026-05-31', 50000], ['2026-06-05', 55000]]);
 });
 
 test('a missing statement shows up as a gap', () => {
@@ -97,6 +121,9 @@ test('forecast: starts where the data ends, plans known items, and keeps a singl
   assert.equal(f.dailySpend, 656); // (Rp90 + Rp500) over 90 days: one card payment is too few to plan
   assert.deepEqual(f.events.map((e) => [e.date, e.amount]), [['2026-04-01', 100000], ['2026-04-05', -10000], ['2026-05-01', 100000], ['2026-05-05', -10000], ['2026-06-01', 100000], ['2026-06-05', -10000]]);
   assert.equal(f.days.at(-1)!.known, 211000 + 270000);
+  assert.deepEqual([f.totals.in, f.totals.out], [300000, -30000]);
+  assert.equal(f.startBalance + f.totals.in + f.totals.out + f.totals.everyday, f.days.at(-1)!.expected);
+  assert.deepEqual(new Set(f.events.map((e) => e.category)), new Set(['salary', 'subscriptions']));
   assert.equal(forecast(memory(), '2026-01-01'), null);
 });
 

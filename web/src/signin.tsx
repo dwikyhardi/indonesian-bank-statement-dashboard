@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { request } from './api.ts';
-import { Button, Field, Input, Notice } from './ui.tsx';
+import { Button, Field, Icon, Input, Notice } from './ui.tsx';
+import './pages/welcome.css';
 
 export function SignIn({ needsSetup, canSetUp, done }: { needsSetup: boolean; canSetUp: boolean; done: () => void }) {
   const [password, setPassword] = useState('');
@@ -24,19 +25,27 @@ export function SignIn({ needsSetup, canSetUp, done }: { needsSetup: boolean; ca
     }
   }
   return (
-    <main className="lonely">
-      <form className="signin" onSubmit={submit}>
-        <img src="/icon.svg" alt="" width="44" height="44" />
-        <h1>{needsSetup ? 'See where your money goes' : 'Money'}</h1>
+    <main className="door">
+      <section className="door-side">
+        <Bands />
+        <span className="door-brand"><img src="/icon.svg" alt="" width="40" height="40" />Money</span>
+        <div>
+          <h1>See where your money goes</h1>
+          <p><Icon name="lock" />It all stays on this computer. Nothing is sent anywhere.</p>
+        </div>
+      </section>
+      <form className="door-form" onSubmit={submit}>
+        <h2>{needsSetup ? 'Choose a password' : 'Sign in'}</h2>
         {needsSetup && !canSetUp ? (
           <Notice tone="info">No password is set yet. Open the app on the computer it runs on and choose one there.</Notice>
         ) : (
           <>
             {needsSetup && (
-              <>
-                <p>Money reads your bank and card statements and shows what came in and what it went to. It all stays on this computer: no account, no bank login, nothing sent anywhere.</p>
-                <p className="muted">Choose a password for opening the app. It cannot be recovered by email, so keep it somewhere safe. It does not lock the files on the disk: turn on FileVault or other disk encryption for that.</p>
-              </>
+              <ul>
+                <li><Icon name="flow" />Money reads your bank and card statements and shows what came in and what it went to. No account, no bank login.</li>
+                <li><Icon name="warn" />The password cannot be recovered by email, so keep it somewhere safe.</li>
+                <li><Icon name="lock" />It opens the app but does not lock the files on the disk. Turn on FileVault or other disk encryption for that.</li>
+              </ul>
             )}
             <input type="text" name="username" value="owner" autoComplete="username" readOnly hidden />
             <Field label="Password" hint={needsSetup ? 'At least 10 characters' : undefined}>
@@ -51,3 +60,11 @@ export function SignIn({ needsSetup, canSetUp, done }: { needsSetup: boolean; ca
     </main>
   );
 }
+
+/** One stream that divides: where each band starts and ends, and how wide it is. A picture, not data. */
+const BANDS = [[118, 40, 76, 0.95], [184, 164, 52, 0.7], [226, 262, 30, 0.5], [255, 336, 26, 1], [281, 404, 24, 0.32]] as const;
+const Bands = () => (
+  <svg className="door-bands" viewBox="0 0 800 440" preserveAspectRatio="none" aria-hidden="true">
+    {BANDS.map(([from, to, wide, strength], i) => <path key={from} className={i === 3 ? 'spent' : undefined} pathLength={1} d={`M-10 ${from}C340 ${from} 380 ${to} 810 ${to}`} strokeWidth={wide} strokeOpacity={strength} />)}
+  </svg>
+);

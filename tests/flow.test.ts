@@ -23,9 +23,9 @@ test('card spending counts once: at purchase, not again at payment', () => {
   const f = buildFlow(db, MAY);
   assert.equal(f.totals.spending, 40000);
   assert.equal(f.totals.income, 100000);
-  assert.equal(link(f, `a:${bank}`, `a:${card}`), 300);
-  assert.equal(link(f, 'z:drawn', `a:${card}`), 100);
-  assert.equal(link(f, `a:${bank}`, 'z:saved'), 700);
+  assert.equal(link(f, 'a:all', 'c:shopping'), 400);
+  assert.equal(link(f, 'a:all', 'z:left'), 600);
+  assert.equal(f.links.filter((l) => l.source.startsWith('a:') && l.target.startsWith('a:')).length, 0);
   assert.deepEqual(imbalances(f), []);
 });
 
@@ -34,7 +34,7 @@ test('a card payment without its card entry is still not spending', () => {
   const bank = addAccount(db, 'Bank');
   put(db, bank, statement([['2026-05-01', 'GAJI', 1000], ['2026-05-10', 'PEMBAYARAN KARTU KREDIT', -300], ['2026-05-12', 'TOP UP GOPAY', -50]]));
   const f = buildFlow(db, MAY);
-  assert.deepEqual([f.totals.spending, f.totals.movedOut, f.totals.saved], [0, 35000, 65000]);
+  assert.deepEqual([f.totals.spending, f.totals.movedOut, f.totals.left], [0, 35000, 65000]);
   assert.deepEqual(imbalances(f), []);
 });
 
@@ -45,7 +45,8 @@ test('a missing leg is joined when the other account arrives, also over month-en
   assert.equal(statuses(db)[0]!.in_id, null);
   put(db, card, statement([['2026-06-02', 'PEMBAYARAN DITERIMA', 300]]));
   assert.deepEqual(statuses(db).map((s) => [s.status, s.out_id !== null, s.in_id !== null]), [['auto', true, true]]);
-  assert.equal(link(buildFlow(db, MAY), `a:${bank}`, `a:${card}`), 300);
+  assert.deepEqual(buildFlow(db, MAY).links, []);
+  assert.equal(link(buildFlow(db, { ...MAY, accounts: [bank] }), 'a:all', 'x:to'), 300);
   const june = buildFlow(db, { from: '2026-06-01', to: '2026-06-30' });
   assert.deepEqual([june.links.length, june.totals.income], [0, 0]);
 });
@@ -87,7 +88,8 @@ test('a transfer fee becomes a fee, not lost money', () => {
   run(db, "UPDATE transfers SET status = 'confirmed' WHERE in_id IS NOT NULL");
   const f = buildFlow(db, MAY);
   assert.equal(f.totals.fees, 100000);
-  assert.equal(link(f, `a:${a}`, `a:${w}`), 100000);
+  assert.equal(link(f, 'a:all', 'c:bank_fees'), 1000);
+  assert.equal(f.totals.left, -100000);
   assert.deepEqual(imbalances(f), []);
 });
 
@@ -96,12 +98,12 @@ test('refunds offset the same merchant; a larger refund becomes its own source',
   const a = addAccount(db, 'A');
   put(db, a, statement([['2026-05-02', 'UNIQLO', -300], ['2026-05-05', 'REFUND UNIQLO', 100], ['2026-05-06', 'REFUND SHOPEE', 50]]));
   const f = buildFlow(db, MAY);
-  assert.deepEqual([f.totals.spending, f.totals.refunds, f.totals.drawn], [20000, 5000, 15000]);
-  assert.equal(link(f, 's:refunds', `a:${a}`), 50);
+  assert.deepEqual([f.totals.spending, f.totals.refunds, f.totals.left], [20000, 5000, -15000]);
+  assert.equal(link(f, 's:refunds', 'a:all'), 50);
   assert.deepEqual(imbalances(f), []);
 });
 
-test('transfers that run in a circle are netted without changing any account', () => {
+test('transfers between own accounts stay out of the chart, also when they run in a circle', () => {
   const db = memory();
   const [a, b, c] = ['A', 'B', 'C'].map((n) => addAccount(db, n)) as [number, number, number];
   const move = (from: number, to: number, amount: number, day: string) => {
@@ -109,17 +111,21 @@ test('transfers that run in a circle are netted without changing any account', (
     put(db, to, statement([[day, 'TRANSFER DARI BUDI REKAAN', amount]]));
   };
   move(a, b, 100, '2026-05-01'), move(b, c, 80, '2026-05-06'), move(c, a, 60, '2026-05-12'), move(b, a, 30, '2026-05-20');
+  assert.deepEqual([buildFlow(db, MAY).links, buildFlow(db, MAY).totals.left], [[], 0]);
+  // Seen from one account the others are outside.
+  const f = buildFlow(db, { ...MAY, accounts: [a] });
+  assert.deepEqual([link(f, 'x:from', 'a:all'), link(f, 'a:all', 'x:to'), f.totals.left], [90, 100, -1000]);
+  assert.equal(f.nodes.find((n) => n.id === 'a:all')!.name, 'A');
+});
+
+test('a merchant in two categories stands at both, and only its own part', () => {
+  const db = memory();
+  put(db, addAccount(db, 'A'), statement([['2026-05-02', 'TOKOPEDIA', -300], ['2026-05-05', 'TOKOPEDIA', -100]]));
+  run(db, "UPDATE transactions SET own_category = 'groceries' WHERE amount = -10000");
   const f = buildFlow(db, MAY);
-  assert.deepEqual(imbalances(f), []);
-  const order = new Map<string, number>();
-  const depth = (n: string, seen: string[] = []): number => {
-    assert.ok(!seen.includes(n), 'loop in the diagram');
-    if (!order.has(n)) order.set(n, 1 + Math.max(0, ...f.links.filter((l) => l.source === n).map((l) => depth(l.target, [...seen, n]))));
-    return order.get(n)!;
-  };
-  f.nodes.forEach((n) => depth(n.id));
-  const net = (id: number) => f.links.reduce((t, l) => t + (l.target === `a:${id}` && l.source.startsWith('a:') ? l.value : l.source === `a:${id}` && l.target.startsWith('a:') ? -l.value : 0), 0) / 100;
-  assert.deepEqual([net(a), net(b), net(c)], [-10, -10, 20]);
+  const bars = f.nodes.filter((n) => n.layer === 'merchant');
+  assert.deepEqual(bars.map((n) => [n.id.split(':')[1], n.value]).sort(), [['groceries', 10000], ['shopping', 30000]]);
+  assert.deepEqual(bars.map((n) => flowTransactions(db, MAY, n.id).length), [1, 1]);
 });
 
 test('random ledgers always balance, for every filter and grouping', () => {
@@ -136,16 +142,23 @@ test('random ledgers always balance, for every filter and grouping', () => {
       run(db, "UPDATE transfers SET status = 'confirmed' WHERE status = 'suggested' AND out_id IS NOT NULL AND in_id IS NOT NULL");
     }
     for (const accounts of [undefined, [ids[0]!], [ids[0]!, ids[2]!]]) {
-      const f = buildFlow(db, { ...MAY, accounts, maxCategories: 1 + rnd(6), maxMerchants: rnd(5) });
+      const query = { ...MAY, accounts, maxCategories: 1 + rnd(6), maxMerchants: rnd(5) };
+      const f = buildFlow(db, query);
       assert.deepEqual(imbalances(f), []);
       assert.ok(f.links.every((l) => l.value > 0 && Number.isSafeInteger(l.value)));
       assert.ok(f.balanced);
       // Nothing disappears: what came in minus what went out is what the accounts gained.
-      const inside = new Set(accounts ?? ids);
       const t = f.totals;
       const gained = t.income + t.refunds + t.movedIn - t.spending - t.fees - t.debt - t.invested - t.movedOut;
-      assert.equal(gained, t.saved + t.paidDown - t.drawn);
-      assert.ok(f.nodes.filter((n) => n.layer === 'account').every((n) => inside.has(Number(n.id.slice(2)))));
+      assert.equal(gained, t.left);
+      assert.equal(t.spent, t.spending + t.fees);
+      // The last bar of the chart is the "Left over" of the page, and everything in it can be opened.
+      const end = f.nodes.find((n) => n.id.startsWith('z:'));
+      assert.deepEqual([end?.id, end?.value ?? 0], [t.left > 0 ? 'z:left' : t.left < 0 ? 'z:drawn' : undefined, Math.abs(t.left)]);
+      const parents = new Map<string, number>();
+      for (const l of f.links) if (l.target.startsWith('m:')) parents.set(l.target, (parents.get(l.target) ?? 0) + 1);
+      assert.ok([...parents.values()].every((n) => n === 1), 'a merchant bar stands in one category');
+      if (round < 5) for (const key of [...f.nodes.map((n) => n.id), ...f.links.map((l) => `${l.source}>${l.target}`)]) if (!key.includes('z:')) assert.ok(flowTransactions(db, query, key).length > 0, key);
     }
   }
 });
@@ -155,7 +168,7 @@ test('a node and a link open exactly their transactions', () => {
   const a = addAccount(db, 'A');
   put(db, a, statement([['2026-05-02', 'INDOMARET', -300], ['2026-05-05', 'ALFAMART', -100], ['2026-05-06', 'TOKOPEDIA', -50], ['2026-06-06', 'INDOMARET', -50]]));
   assert.equal(flowTransactions(db, MAY, 'c:groceries').length, 2);
-  assert.equal(flowTransactions(db, MAY, `a:${a}>c:shopping`).length, 1);
+  assert.equal(flowTransactions(db, MAY, 'a:all>c:shopping').length, 1);
   assert.equal(flowTransactions(db, MAY, 'nothing').length, 0);
 });
 

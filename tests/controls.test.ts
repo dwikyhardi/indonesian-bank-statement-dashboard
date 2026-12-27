@@ -23,3 +23,9 @@ test('heights and corners of controls come from the tokens', () => {
   for (const f of fs.globSync('pages/*.css', { cwd: root }))
     assert.doesNotMatch(fs.readFileSync(path.join(root, f), 'utf8'), /(\.btn|\.control|\.chip|input|select)[^{},]*\{[^}]*(min-height|font-size|border-radius|[ ;]height):/, f);
 });
+
+test('pages format money through web/src/money.ts, so hidden amounts are hidden everywhere', () => {
+  const around = fs.globSync('**/*.{ts,tsx}', { cwd: root }).filter((f) => f !== 'money.ts')
+    .filter((f) => /import \{[^}]*\bformat(IDR|Short)\b[^}]*\} from '[^']*shared\/money\.ts'/.test(fs.readFileSync(path.join(root, f), 'utf8')));
+  assert.deepEqual(around, []);
+});

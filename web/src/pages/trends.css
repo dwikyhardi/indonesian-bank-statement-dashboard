@@ -1,25 +1,50 @@
-.trend-row { position: relative; }
-.cat.trend { grid-template-columns: 190px minmax(0, 1fr) 250px; }
-.spark { display: block; min-width: 0; }
-.spark svg { display: block; }
-.spark .base { stroke: var(--axis); }
-.trend-sum { display: grid; text-align: right; font-size: 14px; color: var(--ink-2); line-height: 1.35; }
-.trend-sum b { color: var(--ink); font-weight: 550; }
+/* Month columns on a hero, for Trends and Budgets. */
+.tr-months { width: 100%; margin-top: 6px; }
+.tr-months svg { display: block; touch-action: pan-y; }
+.tr-months text { paint-order: stroke; stroke: var(--hero); stroke-width: 5px; fill: var(--hero-2); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tr-month { outline: none; }
+.tr-month.pick { cursor: pointer; }
+.tr-month .band { fill: transparent; transition: fill 0.15s; }
+.tr-month :is(.bar, .over) { opacity: 0.36; transition: opacity 0.2s; }
+.tr-month .bar { fill: var(--hero-in); }
+.tr-month .over { fill: var(--hero-out); opacity: 0.7; }
+.tr-months .value { fill: var(--hero-ink); paint-order: stroke; stroke: var(--hero); stroke-width: 9px; stroke-linejoin: round; pointer-events: none; }
+.tr-month:is(.lit, :hover) :is(.bar, .over) { opacity: 1; }
+.tr-month.partial :is(.bar, .over) { fill-opacity: 0.5; }
+.tr-month:is(.lit, :hover) text { fill: var(--hero-ink); }
+.tr-month:is(:hover, :focus-visible) .band { fill: var(--hero-line); }
+.tr-month:focus-visible .band { stroke: var(--hero-in); stroke-width: 2; }
+.tr-months .limit { stroke: var(--hero-ink); stroke-width: 1.5; stroke-dasharray: 2 5; stroke-linecap: round; pointer-events: none; }
+.tr-limit { display: flex; align-items: center; gap: 5px; margin-top: 6px; font-size: 13px; }
+.tr-limit::before { content: ''; width: 18px; margin-right: 3px; border-top: 2px dotted var(--hero-ink); }
+.tr-limit b { color: var(--hero-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* One hue; a partial month is lighter, and named in words wherever its number is. */
-.trend-bar { fill: var(--accent); }
-.trend-bar.partial { fill-opacity: 0.45; }
-.trend-bar.hot { stroke: var(--ink); stroke-width: 1.5; }
-.trend-why { font-size: 14px; }
-.trend-col { outline: none; }
-.trend-col .band { fill: transparent; }
-.trend-col:hover .band, .trend-col:focus-visible .band { fill: var(--sunken); }
-.trend-col:focus-visible .band { stroke: var(--accent); stroke-width: 2; }
-.trend-table :is(td, th) { padding-inline: 6px; }
-.trend-table tbody th { color: var(--ink); font-weight: 400; white-space: normal; min-width: 130px; }
-.trend-table td { white-space: nowrap; }
+/* Small multiples: every category in the same shape, so one month lines up in all of them. */
+.tr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 8px 12px; margin: 0 -14px -12px; }
+.tr-cell { display: grid; gap: 12px; width: 100%; padding: 12px 14px; border: 0; border-radius: 18px; background: none; text-align: left; transition: background 0.12s; }
+.tr-cell:hover { background: var(--sunken); }
+.tr-top { display: flex; align-items: center; gap: 10px; }
+.tr-top b { font-weight: 600; }
+.tr-top b:not(.money) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-spark { display: block; min-width: 0; border-bottom: 1px solid var(--axis); }
+.tr-spark svg { display: block; }
+.tr-bar { fill: var(--c); transition: opacity 0.15s; }
+.tr-bar.partial { fill-opacity: 0.45; }
+.tr-bar.none { fill: var(--line-strong); }
+[data-focus] > .tr-bar:not(.lit) { opacity: 0.3; }
+.tr-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: -6px; font-size: 12px; color: var(--ink-2); }
+.tr-foot small { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.tr-foot :is(.rising, .falling) { font-weight: 600; }
+.tr-foot .rising { color: var(--warn-ink); }
+.tr-foot .falling { color: var(--good-ink); }
 
-@media (max-width: 820px) {
-  .cat.trend { grid-template-columns: minmax(0, 1fr) auto; }
-  .spark { grid-column: 1 / -1; grid-row: 2; }
-}
+.tr-why { font-size: 14px; }
+.tr-col { outline: none; }
+.tr-col .band { fill: transparent; }
+.tr-col:is(:hover, :focus-visible) .band { fill: var(--sunken); }
+.tr-col:focus-visible .band { stroke: var(--accent); stroke-width: 2; }
+.tr-average { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 2 5; stroke-linecap: round; pointer-events: none; }
+.tr-table :is(td, th) { padding-inline: 6px; }
+.tr-table tbody th { color: var(--ink); font-weight: 400; white-space: normal; min-width: 130px; }
+.tr-table td { white-space: nowrap; }
+.tr-table tbody tr:last-child > * { font-weight: 620; border-bottom: 0; }

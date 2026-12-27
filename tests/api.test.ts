@@ -82,6 +82,17 @@ test('every page can be read in demo mode', async () => {
   assert.equal((await call('/api/other/state')).status, 404);
 });
 
+test('own transfers are counted apart from money in and out', async () => {
+  const list = await ok('demo/transactions'), own = await ok('demo/transactions?category=transfer');
+  assert.ok(list.movedIn > 0 && list.movedOut > 0);
+  assert.deepEqual([own.moneyIn, own.moneyOut, own.movedIn, own.movedOut], [list.movedIn, list.movedOut, 0, 0]);
+  // One statement adds up as the bank printed it, transfers included.
+  const { imports } = await ok('demo/imports');
+  const all = await Promise.all(imports.map((i: { id: number }) => ok(`demo/transactions?import=${i.id}`)));
+  assert.equal(all.reduce((n, x) => n + x.moneyIn, 0) - all.reduce((n, x) => n + x.moneyOut, 0) + 0, list.moneyIn + list.movedIn - list.moneyOut - list.movedOut);
+  assert.ok(all.every((x) => x.movedIn === 0 && x.movedOut === 0));
+});
+
 test('a list read page by page holds every row once, in the same order', async () => {
   const { first, last } = await ok('demo/state');
   const flow = await ok(`demo/flow?from=${first}&to=${last}`);
@@ -182,4 +193,18 @@ test('erasing needs the word DELETE and removes the files', async () => {
   assert.equal((await call('/api/real/import/describe', { body: { id: file.id } })).status, 410);
   const s = await ok('real/state');
   assert.deepEqual([s.n, s.accounts.length], [0, 0]);
+});
+
+test('a goal is saved, replaced and removed, and never sits on a loan', async () => {
+  const account = (await ok('real/accounts', { name: 'Tabungan Contoh', type: 'savings' })).id;
+  const goal = { account, name: 'Dana Contoh', target: 500_000_000, due: '2027-12-31' };
+  await ok('real/goals', goal);
+  await ok('real/goals', { ...goal, target: 600_000_000, due: '' });
+  const { goals } = await ok('real/goals');
+  assert.deepEqual(goals.map((g: { name: string; target: number; due: string | null }) => [g.name, g.target, g.due]), [['Dana Contoh', 600_000_000, null]]);
+  assert.equal(JSON.parse((await call('/api/real/export.json')).raw.toString('utf8')).goals.length, 1);
+  const loan = (await ok('real/accounts', { name: 'Pinjaman Contoh', type: 'loan' })).id;
+  for (const bad of [{ account: loan }, { account: 999 }, { target: 0 }, { target: -5 }, { name: ' ' }, { due: '2027-02-30' }]) assert.equal((await call('/api/real/goals', { body: { ...goal, ...bad } })).status, 400, JSON.stringify(bad));
+  await ok('real/goals/delete', { account });
+  assert.equal((await ok('real/goals')).goals.length, 0);
 });

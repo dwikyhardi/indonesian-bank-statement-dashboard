@@ -28,18 +28,18 @@ export function forecast(db: Db, today: ISODate): Forecast | null {
   for (const r of recurring) {
     if (!liquid.some((a) => a.id === r.account_id)) continue; // now charged to a card, so it arrives through the card payment
     const day = r.cadence === 'weekly' ? undefined : Number(r.next.slice(8, 10));
-    for (let d = r.next; d <= end; d = step(d, r.cadence, day)) if (d > from) events.push({ date: d, name: r.name, amount: r.direction === 'in' ? r.amount : -r.amount, kind: 'recurring' });
+    for (let d = r.next; d <= end; d = step(d, r.cadence, day)) if (d > from) events.push({ date: d, name: r.name, amount: r.direction === 'in' ? r.amount : -r.amount, kind: 'recurring', category: r.category });
   }
   for (const p of all<Planned>(db, 'SELECT * FROM planned')) {
     const day = Number(p.next_date.slice(8, 10));
     for (let d = p.next_date; d <= end; d = p.cadence === 'weekly' ? addDays(d, 7) : addMonths(d, p.cadence === 'yearly' ? 12 : 1, day)) {
-      if (d > from) events.push({ date: d, name: p.name, amount: p.amount, kind: 'planned' });
+      if (d > from) events.push({ date: d, name: p.name, amount: p.amount, kind: 'planned', category: null });
       if (p.cadence === 'once') break;
     }
   }
   for (const i of findInstalments(db)) {
     if (!liquid.some((a) => a.id === i.account_id)) continue; // card instalments arrive through the card payment
-    for (let n = 1, d = i.next; n <= i.left && d <= end; n++, d = addMonths(i.date, n)) if (d > from) events.push({ date: d, name: `${i.name} (${i.no + n}/${i.of})`, amount: -i.monthly, kind: 'instalment' });
+    for (let n = 1, d = i.next; n <= i.left && d <= end; n++, d = addMonths(i.date, n)) if (d > from) events.push({ date: d, name: `${i.name} (${i.no + n}/${i.of})`, amount: -i.monthly, kind: 'instalment', category: i.category });
   }
   // Card bills: the middle of the last three months with a payment, per paying account and card.
   // Payments within one month are added up: one bill in parts, or several cards that are not imported.
@@ -54,7 +54,7 @@ export function forecast(db: Db, today: ISODate): Forecast | null {
     for (const p of list) skip.add(p.id);
     const day = median(months.map((m) => Number(m.at(-1)!.date.slice(8, 10))));
     const amount = median(months.map((m) => sum(m.map((p) => p.amount))));
-    for (let d = addMonths(last.date, 1, day); d <= end; d = addMonths(d, 1, day)) if (d > from) events.push({ date: d, name: last.card ? `Credit card payment, ${last.card}` : 'Credit card payment', amount: -amount, kind: 'card' });
+    for (let d = addMonths(last.date, 1, day); d <= end; d = addMonths(d, 1, day)) if (d > from) events.push({ date: d, name: last.card ? `Credit card payment, ${last.card}` : 'Credit card payment', amount: -amount, kind: 'card', category: null });
   }
   events.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.amount - b.amount));
 
@@ -83,7 +83,7 @@ export function forecast(db: Db, today: ISODate): Forecast | null {
   }
   const lowest = days.reduce((a, b) => (b.expected < a.expected ? b : a));
   return {
-    start: from, startBalance, days, events, dailySpend, basisFrom, basisDays,
+    start: from, startBalance, days, events, totals: { in: sum(events.filter((e) => e.amount > 0).map((e) => e.amount)), out: sum(events.filter((e) => e.amount < 0).map((e) => e.amount)), everyday: -dailySpend * DAYS }, dailySpend, basisFrom, basisDays,
     lowest: { date: lowest.date, balance: lowest.expected }, below: days.find((d) => d.expected < 0)?.date ?? null,
     accounts: liquid.map((a) => a.name), unknownAccounts: accounts.filter((a) => a.balance === null).map((a) => a.name),
   };

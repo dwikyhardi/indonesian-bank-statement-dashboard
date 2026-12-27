@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import { formatIDR, formatShort, mulDiv } from '../../shared/money.ts';
+import { formatIDR, formatShort } from './money.ts';
+import { mulDiv } from '../../shared/money.ts';
 import { useWidth } from './charts.tsx';
 import { ListEnd, useShown } from './list.tsx';
 import { AsTable } from './ui.tsx';
@@ -8,6 +9,9 @@ export interface Series { name: string; color: string; /** A missing value ends 
 
 /** An estimate in whole rupiah: sen would claim a precision it does not have. */
 export const about = (sen: number) => formatIDR(mulDiv(sen, 1, 100) * 100);
+
+/** An average or a trend, to the nearest Rp1.000: more digits would claim to know what is usual to the rupiah. */
+export const usually = (sen: number) => formatIDR(Math.abs(sen) < 10_000_00 ? mulDiv(sen, 1, 100) * 100 : mulDiv(sen, 1, 1000_00) * 1000_00);
 
 /** Round steps of 1, 2 or 5. Axis only, never used for sums. */
 function ticks(min: number, max: number): number[] {
@@ -20,10 +24,11 @@ function ticks(min: number, max: number): number[] {
 }
 
 /** Lines over time with a crosshair, arrow-key reading and the same numbers as a table. */
-export function Lines({ series, labels, axis = labels, caption, head, height = 250, format = formatIDR }: { series: Series[]; labels: string[]; /** Shorter labels for the axis. */ axis?: string[]; caption: string; head: string; height?: number; format?: (sen: number) => string }) {
+export function Lines({ series, labels, axis = labels, caption, head, height = 250, format = formatIDR, marks = [], onAt }: { series: Series[]; labels: string[]; /** Shorter labels for the axis. */ axis?: string[]; caption: string; head: string; height?: number; format?: (sen: number) => string; /** Days named on the chart. */ marks?: { at: number; text: string; quiet?: boolean }[]; /** The value being read, or null. */ onAt?: (i: number | null) => void }) {
   const [box, width] = useWidth<HTMLDivElement>();
   const id = useId();
-  const [at, setAt] = useState<number | null>(null);
+  const [at, set] = useState<number | null>(null);
+  const setAt = (i: number | null) => (set(i), onAt?.(i));
   const all = series.flatMap((s) => s.values.filter((v) => v !== null));
   const y = ticks(Math.min(0, ...all), Math.max(0, ...all));
   const [low, high] = [y[0]!, y.at(-1)!];
@@ -33,6 +38,7 @@ export function Lines({ series, labels, axis = labels, caption, head, height = 2
   const py = (v: number) => pad.top + ((high - v) / (high - low)) * h;
   const every = Math.max(1, Math.ceil((labels.length - 1) / Math.max(1, Math.floor(w / 92))));
   const path = (values: Series['values']) => values.map((v, i) => (v === null ? '' : `${i ? 'L' : 'M'}${px(i).toFixed(1)} ${py(v).toFixed(1)}`)).join('');
+  const last = series[0]!.values.findLastIndex((v) => v !== null);
   const point = (x: number) => setAt(Math.min(labels.length - 1, Math.max(0, Math.round(((x - pad.left) / (w || 1)) * (labels.length - 1)))));
   return (
     <figure className="line-chart">
@@ -44,21 +50,31 @@ export function Lines({ series, labels, axis = labels, caption, head, height = 2
         {width > 0 && (
           <svg width={width} height={height} role="img" aria-label={`${caption} Use the arrow keys to read values.`} aria-describedby={id} tabIndex={0}
             onPointerMove={(e) => point(e.clientX - e.currentTarget.getBoundingClientRect().left)} onPointerDown={(e) => point(e.clientX - e.currentTarget.getBoundingClientRect().left)}
-            onPointerLeave={() => setAt(null)} onBlur={() => setAt(null)} onFocus={() => setAt((a) => a ?? 0)}
+            onPointerLeave={() => setAt(null)} onBlur={() => setAt(null)} onFocus={() => setAt(at ?? 0)}
             onKeyDown={(e) => {
               const step = { ArrowRight: 1, ArrowLeft: -1, PageUp: 7, PageDown: -7, Home: -1e6, End: 1e6 }[e.key];
               if (!step) return;
               e.preventDefault();
-              setAt((a) => Math.min(labels.length - 1, Math.max(0, (a ?? 0) + step)));
+              setAt(Math.min(labels.length - 1, Math.max(0, (at ?? 0) + step)));
             }}>
             {y.map((v) => <g key={v}><line x1={pad.left} x2={width - pad.right} y1={py(v)} y2={py(v)} className={v === 0 ? 'axis' : 'grid'} /><text x={pad.left - 9} y={py(v) + 4} textAnchor="end">{formatShort(v)}</text></g>)}
             {axis.map((l, i) => i % every === 0 && <text key={i} x={px(i)} y={height - 6} textAnchor={i === 0 ? 'start' : px(i) > width - 45 ? 'end' : 'middle'}>{l}</text>)}
+            {marks.map((m) => {
+              const end = px(m.at) > width * 0.7;
+              return <g key={m.text} className={m.quiet ? 'pin quiet' : 'pin'}><line x1={px(m.at)} x2={px(m.at)} y1={pad.top} y2={pad.top + h} /><text x={px(m.at) + (end ? -8 : 8)} y={m.quiet ? pad.top + h - 7 : pad.top + 9} textAnchor={end ? 'end' : 'start'}>{m.text}</text></g>;
+            })}
             {at !== null && <line x1={px(at)} x2={px(at)} y1={pad.top} y2={pad.top + h} className="cross" />}
-            {series.map((s) => <path key={s.name} d={path(s.values)} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />)}
+            {last > 0 && (
+              <>
+                <defs><linearGradient id={`${id}-fill`} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopOpacity="0.22" style={{ stopColor: series[0]!.color }} /><stop offset="1" stopOpacity="0" style={{ stopColor: series[0]!.color }} /></linearGradient></defs>
+                <path className="area" d={`${path(series[0]!.values)}L${px(last)} ${py(0)}L${px(0)} ${py(0)}Z`} fill={`url(#${id}-fill)`} />
+              </>
+            )}
+            {series.map((s) => <path key={s.name} d={path(s.values)} fill="none" stroke={s.color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />)}
             {series.map((s) => {
               const i = at ?? s.values.findLastIndex((v) => v !== null);
               const v = s.values[i] ?? null;
-              return v !== null && <circle key={s.name} cx={px(i)} cy={py(v)} r="4" fill={s.color} stroke="var(--surface)" strokeWidth="2" />;
+              return v !== null && <circle key={s.name} cx={px(i)} cy={py(v)} r="5" fill={s.color} stroke="var(--surface)" strokeWidth="2" />;
             })}
           </svg>
         )}

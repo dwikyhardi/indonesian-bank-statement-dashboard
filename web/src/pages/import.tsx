@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { reconcile } from '../../../server/import/statement.ts';
 import type { Mapping, Reconciliation, SkippedLine } from '../../../server/import/types.ts';
-import { formatDate, isISO, todayJakarta } from '../../../shared/dates.ts';
-import { formatIDR, parseInput } from '../../../shared/money.ts';
+import { addDays, addMonths, diffDays, formatDate, formatMonth, isISO, monthEnd, monthStart, todayJakarta } from '../../../shared/dates.ts';
+import { asPrinted, formatIDR } from '../money.ts';
+import { parseInput } from '../../../shared/money.ts';
 import { ApiError, request } from '../api.ts';
 import { go, useApp, useDb } from '../app.tsx';
 import { ColumnEditor, CsvColumns, type PageView } from '../columns.tsx';
+import { AccountMark } from '../marks.tsx';
+import { usePrefs } from '../prefs.ts';
 import { Count, ListEnd, useShown, type End } from '../list.tsx';
 import { ACCOUNT_TYPES, columnsOf, complete, rolesOf, type Role } from '../roles.ts';
-import { Button, Card, Check, Choice, Dialog, Empty, Field, Icon, Input, LinkButton, Money, MoneyInput, Notice, PageHead, Select, Spinner, Stale, Stat, Tabs, Views } from '../ui.tsx';
+import { Bar, Button, Card, Check, Choice, Dialog, Empty, Field, Icon, Input, LinkButton, Money, MoneyInput, Notice, PageHead, Select, Spinner, Stale, Stat, Tabs, Views } from '../ui.tsx';
 import './import.css';
 
 type Sample = 'csv' | 'pdf' | 'locked';
@@ -28,7 +31,7 @@ interface Preview {
 }
 interface Saved { importId: number; added: number; known: number; leftOut: number; status: string; name: string; scanned: boolean }
 interface ImportRow {
-  id: number; account: string; account_type: string; label: string; kind: 'csv' | 'pdf' | 'scan'; period_start: string | null; period_end: string | null;
+  id: number; account_id: number; account: string; account_type: string; label: string; kind: 'csv' | 'pdf' | 'scan'; period_start: string | null; period_end: string | null;
   opening: number | null; closing: number | null; difference: number | null; status: Reconciliation['status']; balances_checked: number; balances_broken: number;
   rows_total: number; rows_new: number; rows_known: number; rows_left_out: number; created_at: string;
 }
@@ -37,7 +40,7 @@ interface Imports { imports: ImportRow[]; gaps: { accountId: number; after: stri
 const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('id-ID')} ${n === 1 ? one : more}`;
 /** SQLite stores the moment in UTC. */
 const savedOn = (at: string) => formatDate(todayJakarta(new Date(`${at.replace(' ', 'T')}Z`)));
-const period = (a: string | null, b: string | null) => (a && b ? (a === b ? formatDate(a) : `${formatDate(a)} to ${formatDate(b)}`) : b ? `up to ${formatDate(b)}` : 'Period not known');
+const period = (a: string | null, b: string | null) => (a && b ? (a === b ? formatDate(a) : `${a.slice(0, 4) === b.slice(0, 4) ? formatDate(a).slice(0, -5) : formatDate(a)} – ${formatDate(b)}`) : b ? `up to ${formatDate(b)}` : 'Period not known');
 
 export default function Import() {
   return <div className="import-page"><Pages /></div>;
@@ -73,8 +76,9 @@ function Pages() {
   if (queue[0]) return <Session key={total - queue.length} source={queue[0]} at={total - queue.length + 1} total={total} layouts={imports.data?.mappings ?? []} onNext={next} onStop={() => setQueue([])} />;
   return (
     <>
-      <PageHead title="Import" sub="Read a statement, check it, then save it. Files are read on this computer and nothing is sent anywhere." help={
+      <PageHead title="Import" help={
         <>
+          <p>Read a statement, check it, then save it. Files are read on this computer and nothing is sent anywhere.</p>
           <h3>What can be read</h3>
           <p>Supported files are CSV and PDFs with text. For a bank that is not built in you say once which column is which, and the app can remember it.</p>
           <p>Scanned PDFs need Tesseract on this computer. What is read from a picture is never certain, so you always check those rows before saving.</p>
@@ -84,12 +88,8 @@ function Pages() {
         {(tab) => tab === 'files' ? (
           <>
             {state.mismatches > 0 && <Notice tone="bad" action={<Button onClick={() => go('import?tab=history')}>Show</Button>}>{state.mismatches === 1 ? 'One imported statement does' : `${state.mismatches} imported statements do`} not add up.</Notice>}
-            {mode === 'demo' ? <Samples onChoose={choose} /> : <DropZone onChoose={choose} />}
-            {saved.length > 0 ? <Finished list={saved} /> : mode === 'real' && imports.data && (
-              <Card title="Banks it knows" sub="These are read without any setup. Any other bank works too: you say once which column is which, and the app can remember it.">
-                <ul className="row">{imports.data.builtIn.map((b) => <li key={b} className="tag">{b}</li>)}</ul>
-              </Card>
-            )}
+            {mode === 'demo' ? <Samples onChoose={choose} /> : <DropZone banks={saved.length ? [] : imports.data?.builtIn ?? []} onChoose={choose} />}
+            {saved.length > 0 && <Finished list={saved} imports={imports.data?.imports ?? []} />}
           </>
         ) : (
           <>
@@ -104,44 +104,77 @@ function Pages() {
 
 // ---- choosing files ----------------------------------------------------------------------------
 
-function DropZone({ onChoose }: { onChoose: (s: Source[]) => void }) {
+/** "BCA account statement, PDF" and the same in CSV become one bank with two kinds of file. */
+const byBank = (labels: string[]) => [...Map.groupBy(labels, (l) => l.split(', ')[0]!)].map(([name, all]) => ({ name, kinds: all.map((l) => l.split(', ')[1]) }));
+
+function DropZone({ banks, onChoose }: { banks: string[]; onChoose: (s: Source[]) => void }) {
   const [over, setOver] = useState(false);
   const take = (files: FileList | null) => onChoose([...(files ?? [])].map((file) => ({ name: file.name, file })));
-  const drag = (on: boolean) => (e: DragEvent) => (e.preventDefault(), setOver(on));
   return (
-    <label className={over ? 'drop over' : 'drop'} onDragOver={drag(true)} onDragLeave={drag(false)} onDrop={(e) => (drag(false)(e), take(e.dataTransfer.files))}>
-      <input type="file" multiple accept=".csv,.txt,.pdf,text/csv,application/pdf" className="sr" onChange={(e) => (take(e.target.files), (e.target.value = ''))} />
-      <Icon name="import" size={26} />
-      <b>Choose statements, or drop them here</b>
-      <span className="muted">CSV or PDF, up to 20 MB each. Several files are handled one after another.</span>
-    </label>
+    <section className={over ? 'hero import-hero over' : 'hero import-hero'} aria-label="Add statements" onDragOver={(e) => (e.preventDefault(), setOver(true))}
+      onDragLeave={(e: DragEvent) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)} onDrop={(e) => (e.preventDefault(), setOver(false), take(e.dataTransfer.files))}>
+      <label className="import-drop">
+        <input type="file" multiple accept=".csv,.txt,.pdf,text/csv,application/pdf" className="sr" onChange={(e) => (take(e.target.files), (e.target.value = ''))} />
+        <Sheets />
+        <strong>{over ? 'Let go to read them' : 'Drop your statements here'}</strong>
+        <span className="import-pick"><Icon name="plus" size={16} />Choose files</span>
+        <small>PDF or CSV, up to 20 MB each. Several files are handled one after another.</small>
+        <small className="import-safe"><Icon name="lock" size={15} />Read on this computer. Nothing is sent anywhere.</small>
+      </label>
+      {banks.length > 0 && (
+        <div className="import-side">
+          <h2>Read without any setup</h2>
+          <p>Any other bank works too: you say once which column is which, and the app can remember it.</p>
+          <ul>{byBank(banks).map((b) => <li key={b.name}><AccountMark type={/card/.test(b.name) ? 'credit' : 'bank'} small /><b>{b.name}</b>{b.kinds.map((k) => <small key={k}>{k}</small>)}</li>)}</ul>
+        </div>
+      )}
+    </section>
   );
 }
+/** Two sheets with rows, the lower one pushed aside. */
+const Sheets = () => (
+  <svg className="import-sheets" width="92" height="84" viewBox="0 0 92 84" aria-hidden="true">
+    <rect className="back" x="36" y="10" width="46" height="60" rx="7" transform="rotate(9 59 40)" />
+    <rect className="front" x="14" y="8" width="50" height="66" rx="8" />
+    <path className="lines" d="M24 24h14M24 36h30M24 46h30M24 56h30" /><path className="sum" d="M44 24h10" />
+  </svg>
+);
 
 const SAMPLES: [Sample, string, string][] = [['csv', 'Sample CSV', 'Separate columns for money in and out'], ['pdf', 'Sample PDF', 'A statement with text, one page'], ['locked', 'Locked sample PDF', 'Opens with the password “contoh”']];
 function Samples({ onChoose }: { onChoose: (s: Source[]) => void }) {
   const { setMode } = useApp();
   return (
-    <Card title="Try an import with a made-up statement" sub="Demo data gets thrown away, so it never takes a real statement.">
-      <div className="row"><span className="muted">Ready for your own statements?</span><Button onClick={() => setMode('real')}>Use my own data</Button></div>
-      <div className="samples">{SAMPLES.map(([sample, name, text]) => <button key={sample} type="button" onClick={() => onChoose([{ name, sample }])}><Icon name={sample === 'locked' ? 'lock' : 'import'} /><b>{name}</b><small>{text}</small></button>)}</div>
-    </Card>
+    <section className="hero import-hero" aria-label="Add a sample statement">
+      <div className="import-drop">
+        <Sheets />
+        <strong>Try it with a made-up statement</strong>
+        <small>Demo data gets thrown away, so it never takes a real statement.</small>
+        <Button className="hero-pill" onClick={() => setMode('real')}>Use my own data<Icon name="right" size={14} /></Button>
+      </div>
+      <div className="import-side samples">{SAMPLES.map(([sample, name, text]) => <button key={sample} type="button" onClick={() => onChoose([{ name, sample }])}><span className="mark"><Icon name={sample === 'locked' ? 'lock' : sample === 'csv' ? 'table' : 'list'} /></span><b>{name}</b><small>{text}</small><Icon name="right" size={15} /></button>)}</div>
+    </section>
   );
 }
 
-function Finished({ list }: { list: Saved[] }) {
-  const { rows, end } = useShown(list);
+const TROUBLE = ['mismatch', 'unknown', 'ok'];
+/** What was saved just now, one row a file. Those to look at come first. */
+function Finished({ list, imports }: { list: Saved[]; imports: ImportRow[] }) {
+  const { rows, end } = useShown(list.toSorted((a, b) => TROUBLE.indexOf(a.status) - TROUBLE.indexOf(b.status)));
   return (
     <Card title={list.length === 1 ? 'Statement saved' : `${list.length} statements saved`} sub={rows.length < list.length && <Count shown={rows.length} total={list.length} one="statement" />}>
-      <ul className="lines">
-        {rows.map((s) => (
-          <li key={s.importId}>
-            <span><b>{s.name}</b><small>{many(s.added, 'new transaction')}, {s.known} already stored{s.leftOut ? `, ${s.leftOut} left out` : ''}</small></span>
-            {s.scanned && <span className="tag warn">Read from a scan</span>}
-            <Verdict status={s.status} />
-            <LinkButton kind="link" small href={`#/transactions?import=${s.importId}`}>See transactions</LinkButton>
-          </li>
-        ))}
+      <ul className="import-saved">
+        {rows.map((s) => {
+          const i = imports.find((x) => x.id === s.importId);
+          return (
+            <li key={s.importId}>
+              <AccountMark type={i?.account_type ?? 'bank'} />
+              <span><b>{i?.account ?? s.name}</b><small>{i && `${period(i.period_start, i.period_end)} · `}{s.name}</small></span>
+              <span>{many(s.added, 'new transaction')}<small>{s.known} already stored{s.leftOut ? `, ${s.leftOut} left out` : ''}</small></span>
+              <span className="marks"><Verdict status={s.status} difference={i?.difference} />{s.scanned && <span className="tag warn">Read from a scan</span>}</span>
+              <LinkButton kind="link" small href={`#/transactions?import=${s.importId}`}>See transactions</LinkButton>
+            </li>
+          );
+        })}
       </ul>
       <ListEnd {...end} />
     </Card>
@@ -149,7 +182,7 @@ function Finished({ list }: { list: Saved[] }) {
 }
 
 const Verdict = ({ status, difference }: { status: string; difference?: number | null }) =>
-  status === 'ok' ? <span className="tag good"><Icon name="check" size={13} /> Adds up</span>
+  status === 'ok' ? <span className="import-ok"><Icon name="check" size={15} />Adds up</span>
   : status === 'mismatch' ? <span className="tag bad"><Icon name="warn" size={13} /> {difference ? `Off by ${formatIDR(Math.abs(difference))}` : 'Does not add up'}</span>
   : <span className="tag warn">Not checked</span>;
 
@@ -171,34 +204,38 @@ function History({ data }: { data: Imports }) {
   const { busy, act } = useAct();
   const wrong = data.imports.filter((i) => i.status === 'mismatch');
   const { rows, end } = useShown([...wrong, ...data.imports.filter((i) => i.status !== 'mismatch')]);
+  const group = (i: ImportRow | undefined) => !i ? '' : i.status === 'mismatch' ? 'Does not add up' : i.period_end ? formatMonth(i.period_end) : 'Period not known';
   return (
     <>
-      <Card title="Imported statements" className="stacked" sub={data.imports.length ? (wrong.length ? 'Those that do not add up first, then newest period first' : 'Newest period first') : undefined}>
-        {wrong.length > 0 && <Notice tone="bad">{wrong.length === 1 ? 'One statement does' : `${wrong.length} statements do`} not add up. Totals that include {wrong.length === 1 ? 'it' : 'them'} may be wrong. Undo the import and read the file again, or compare it with the bank.</Notice>}
-        {data.gaps.map((g) => (
-          <Notice key={`${g.accountId}${g.after}`} tone="warn">
-            <b>{state.accounts.find((a) => a.id === g.accountId)?.name}</b>: a statement seems to be missing between {formatDate(g.after)} and {formatDate(g.before)}. The balance changes by {formatIDR(g.difference, { sign: true })} in between.
-          </Notice>
-        ))}
+      {wrong.length > 0 && <Notice tone="bad">{wrong.length === 1 ? 'One statement does' : `${wrong.length} statements do`} not add up. Totals that include {wrong.length === 1 ? 'it' : 'them'} may be wrong. Undo the import and read the file again, or compare it with the bank.</Notice>}
+      {data.gaps.map((g) => (
+        <Notice key={`${g.accountId}${g.after}`} tone="warn">
+          <b>{state.accounts.find((a) => a.id === g.accountId)?.name}</b>: a statement seems to be missing between {formatDate(g.after)} and {formatDate(g.before)}. The balance changes by {formatIDR(g.difference, { sign: true })} in between.
+        </Notice>
+      ))}
+      {data.imports.length > 0 && <Timeline data={data} />}
+      <Card title="Imported statements" sub={data.imports.length > 0 && <Count shown={rows.length} total={data.imports.length} one="statement" />}>
         {!data.imports.length ? <Empty>Nothing imported yet.</Empty> : (
-          <div>
-            <Count shown={rows.length} total={data.imports.length} one="statement" />
-            <table className="history stack">
-              <thead><tr><th>Account</th><th>Period</th><th>Transactions</th><th>Balance check</th><th><span className="sr">Actions</span></th></tr></thead>
+          <>
+            <table className="history">
+              <thead className="sr"><tr><th>Account</th><th>Period</th><th>Transactions</th><th>Actions</th><th>Balance check</th></tr></thead>
               <tbody>
-                {rows.map((i) => (
-                  <tr key={i.id}>
-                    <td><b>{i.account}</b><small>{i.label}{i.kind === 'scan' && <span className="tag warn">Read from a scan</span>}</small></td>
-                    <td>{period(i.period_start, i.period_end)}<small>Imported {savedOn(i.created_at)}</small></td>
-                    <td>{i.rows_new} new<small>{i.rows_known} already stored{i.rows_left_out ? `, ${i.rows_left_out} left out` : ''}</small></td>
-                    <td><Verdict status={i.status} difference={i.difference} />{i.balances_broken > 0 && <small>{i.balances_broken} of {i.balances_checked} running balances do not follow</small>}</td>
-                    <td className="acts"><LinkButton kind="link" small href={`#/transactions?import=${i.id}`}>Transactions</LinkButton><Button kind="ghost" small onClick={() => setUndo(i)}>Undo</Button></td>
-                  </tr>
+                {rows.map((i, n) => (
+                  <Fragment key={i.id}>
+                    {group(i) !== group(rows[n - 1]) && <tr className={i.status === 'mismatch' ? 'month bad' : 'month'}><th colSpan={5} scope="rowgroup">{group(i)}</th></tr>}
+                    <tr>
+                      <td><span className="import-who"><AccountMark type={i.account_type} /><span><b>{i.account}</b><small>{i.label}{i.kind === 'scan' && <span className="tag warn">Read from a scan</span>}</small></span></span></td>
+                      <td>{period(i.period_start, i.period_end)}<small>Imported {savedOn(i.created_at)}</small></td>
+                      <td>{i.rows_new} new{(i.rows_known > 0 || i.rows_left_out > 0) && <small>{i.rows_known} already stored{i.rows_left_out ? `, ${i.rows_left_out} left out` : ''}</small>}</td>
+                      <td className="acts"><LinkButton kind="link" small href={`#/transactions?import=${i.id}`}>Transactions</LinkButton><Button kind="ghost" small onClick={() => setUndo(i)}>Undo</Button></td>
+                      <td className="proof"><Verdict status={i.status} difference={i.difference} />{i.balances_broken > 0 && <small>{i.balances_broken} of {i.balances_checked} running balances do not follow</small>}</td>
+                    </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>
             <ListEnd {...end} />
-          </div>
+          </>
         )}
       </Card>
       {undo && (
@@ -211,6 +248,50 @@ function History({ data }: { data: Imports }) {
   );
 }
 
+/** Which days of the last year each account has a statement for. A gap is marked only where the balances show one. */
+function Timeline({ data }: { data: Imports }) {
+  const { state } = useApp();
+  // A card statement may not print its first day; the search for gaps assumes the same 30 days.
+  const dated = data.imports.flatMap((i) => (i.period_end ? [{ ...i, from: i.period_start ?? addDays(i.period_end, -30), to: i.period_end }] : []))
+    .sort((a, b) => TROUBLE.indexOf(b.status) - TROUBLE.indexOf(a.status)); // where statements overlap, the one with a problem lies on top
+  if (!dated.length) return null;
+  const last = dated.reduce((d, i) => (i.to > d ? i.to : d), '');
+  const start = dated.reduce((d, i) => (i.from < d ? i.from : d), last);
+  const [oldest, newest] = [addMonths(monthStart(last), -11), addMonths(monthStart(last), -5)];
+  const from = start < oldest ? oldest : start > newest ? newest : monthStart(start);
+  const days = diffDays(monthEnd(last), from) + 1;
+  const months: string[] = [];
+  for (let m = from; m <= last; m = addMonths(m, 1)) months.push(m);
+  const at = (a: string, b: string) => {
+    const left = Math.max(0, diffDays(a, from));
+    return { left: `${(left / days) * 100}%`, width: `${((diffDays(b, from) + 1 - left) / days) * 100}%` };
+  };
+  const rows = state.accounts.filter((a) => dated.some((i) => i.account_id === a.id && i.to >= from));
+  return (
+    <Card title="What you have" sub={start < oldest ? 'The latest 12 months. An empty stretch has no statement, or no transactions.' : 'An empty stretch has no statement, or no transactions.'}
+      aside={data.gaps.length > 0 && <span className="import-key"><i />Seems to be missing</span>}>
+      <div className="import-time">
+        <div className="axis" aria-hidden="true"><span />
+          <div>{months.map((m) => <span key={m} style={at(m, monthEnd(m)) as CSSProperties}>{formatMonth(m).slice(0, 3)}</span>)}</div></div>
+        <ul>
+          {rows.map((a) => (
+            <li key={a.id}>
+              <span className="name"><AccountMark type={a.type} small /><b>{a.name}</b></span>
+              <div className="track">
+                {data.gaps.filter((g) => g.accountId === a.id && g.before > from).map((g) => <i key={g.after} className="gap" style={at(addDays(g.after, 1), addDays(g.before, -1))} title={`Seems to be missing: ${formatDate(g.after)} to ${formatDate(g.before)}`} />)}
+                {dated.filter((i) => i.account_id === a.id && i.to >= from).map((i) => {
+                  const said = `${a.name}, ${period(i.period_start, i.period_end)}: ${i.status === 'ok' ? 'adds up' : i.status === 'mismatch' ? 'does not add up' : 'not checked'}`;
+                  return <a key={i.id} href={`#/transactions?import=${i.id}`} className={i.status} style={at(i.from, i.to)} title={said} aria-label={said}>{i.status !== 'ok' && <Icon name="warn" size={14} />}</a>;
+                })}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Card>
+  );
+}
+
 function Layouts({ list }: { list: Imports['mappings'] }) {
   const { send } = useApp();
   const [drop, setDrop] = useState<Imports['mappings'][number] | null>(null);
@@ -220,7 +301,7 @@ function Layouts({ list }: { list: Imports['mappings'] }) {
     <>
       <Card title="Your saved layouts" sub="Files with the same headings are read this way.">
         {list.length > 0 && <Count shown={rows.length} total={list.length} one="layout" />}
-        {list.length ? <ul className="lines">{rows.map((m) => <li key={m.id}><span><b>{m.name}</b><small>{m.kind.toUpperCase()}</small></span><Button kind="ghost" small icon="trash" onClick={() => setDrop(m)}>Delete</Button></li>)}</ul>
+        {list.length ? <ul className="lines">{rows.map((m) => <li key={m.id}><span className="mark plain" aria-hidden="true"><Icon name={m.kind === 'csv' ? 'table' : 'list'} /></span><span><b>{m.name}</b><small>{m.kind.toUpperCase()}</small></span><Button kind="ghost" small icon="trash" onClick={() => setDrop(m)}>Delete</Button></li>)}</ul>
           : <Empty>No saved layouts yet. A layout is saved with a statement from a bank that is not built in, when you give it a name under “Remember this layout as”.</Empty>}
         <ListEnd {...end} />
       </Card>
@@ -283,9 +364,10 @@ function Session({ source, at, total, layouts, onNext, onStop }: { source: Sourc
   return (
     <>
       <PageHead title={file ? 'Check this statement' : 'Import'} sub={<>{source.name}{total > 1 && <> · file {at} of {total}</>}</>}>{file && <Button kind="ghost" onClick={() => setReport(true)}>Describe this file’s layout</Button>}</PageHead>
-      {!file && !problem && <Card><Spinner /><p className="muted">A scanned statement can take a minute.</p></Card>}
+      {total > 1 && <Bar value={(at - 0.5) / total} />}
+      {!file && !problem && <Card title="Reading the file"><Spinner rows={3} /><p className="muted">A scanned statement can take a minute.</p></Card>}
       {locked && (
-        <Card title="This PDF is locked" sub="The password is used once to open the file. It is not stored.">
+        <Card title="This PDF is locked" className="locked" sub="The password is used once to open the file. It is not stored." aside={<span className="mark" aria-hidden="true"><Icon name="lock" /></span>}>
           <form className="form password" autoComplete="off" onSubmit={(e) => {
             e.preventDefault();
             const input = e.currentTarget.elements.namedItem('password') as HTMLInputElement;
@@ -443,32 +525,34 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
       {file.seenBefore && <Notice>You imported this same file on {savedOn(file.seenBefore)}. Rows that are already stored are not added twice.</Notice>}
       {file.scanned && <Notice tone="warn"><b>Read from a scan.</b> Digits can be misread. Compare every row with the paper, and correct it here. It can be saved once the balances add up.{unsure.length > 0 && <> {many(unsure.length, 'row is', 'rows are')} marked for a closer look. <Button kind="text" onClick={() => showRow(rows.indexOf(unsure[0]!))}>Show {unsure.length === 1 ? 'it' : 'the first'}</Button></>}</Notice>}
       {file.unread.length > 0 && <Notice tone="warn">{file.unread.length === 1 ? `Page ${file.unread[0]} holds` : `Pages ${file.unread.join(', ')} hold`} no text and {file.unread.length === 1 ? 'was' : 'were'} not read.</Notice>}
-      <Card title={file.format?.label ?? (layout || 'Statement')} sub={usable && rows.length ? `${period(data.periodStart, data.periodEnd)} · ${many(rows.length, 'transaction')}` : undefined}
+      <Card className="import-check" title={file.format?.label ?? (layout || 'Statement')} sub={usable && rows.length ? `${period(data.periodStart, data.periodEnd)} · ${many(rows.length, 'transaction')}` : undefined}
         aside={file.source === 'guess' ? <span className="tag warn">Columns guessed</span> : <span className="tag good"><Icon name="check" size={13} /> {file.source === 'saved' ? 'Your saved layout' : 'Layout recognised'}</span>}>
-        <div className="into">
-          <Field label="Import into">
-            <Select value={String(account)} onChange={(id) => setAccount(id === 'new' || id === '' ? id : Number(id))}
-              options={[...(account === '' ? [['', 'Choose an account…'] as const] : []), ...state.accounts.map((a) => [String(a.id), a.name] as const), ['new', 'New account…']]} />
-          </Field>
-          {account === 'new' && (
-            <>
-              <Field label="Account name"><Input value={fresh.name} maxLength={60} onChange={(e) => setFresh({ ...fresh, name: e.target.value })} /></Field>
-              <Field label="Type"><Select value={fresh.type} onChange={(type) => setFresh({ ...fresh, type })} options={ACCOUNT_TYPES} /></Field>
-              {!file.format && <Field label="Bank or provider (optional)"><Input value={fresh.institution} maxLength={60} onChange={(e) => setFresh({ ...fresh, institution: e.target.value })} /></Field>}
-            </>
+        <div className="import-two">
+          <div className="into">
+            <Field label="Import into">
+              <Select value={String(account)} onChange={(id) => setAccount(id === 'new' || id === '' ? id : Number(id))}
+                options={[...(account === '' ? [['', 'Choose an account…'] as const] : []), ...state.accounts.map((a) => [String(a.id), a.name] as const), ['new', 'New account…']]} />
+            </Field>
+            {account === 'new' && (
+              <>
+                <Field label="Account name"><Input value={fresh.name} maxLength={60} onChange={(e) => setFresh({ ...fresh, name: e.target.value })} /></Field>
+                <Field label="Type"><Select value={fresh.type} onChange={(type) => setFresh({ ...fresh, type })} options={ACCOUNT_TYPES} /></Field>
+                {!file.format && <Field label="Bank or provider (optional)"><Input value={fresh.institution} maxLength={60} onChange={(e) => setFresh({ ...fresh, institution: e.target.value })} /></Field>}
+              </>
+            )}
+          </div>
+          {usable && (
+            <Stale when={!current}>
+              {!rows.length ? <Said tone="warn" title="No transactions found">There is nothing to check yet.</Said> : <BalanceCheck rec={rec} owed={owed} count={rows.length} broken={first} ready={!scan || scan.ready} onShow={() => showRow(first)} line={rows} typed={typed} always={file.scanned} onType={setTyped} />}
+              {data.skipped.length > 0 && (file.scanned || rec.status !== 'ok') && (
+                <p className="after">{many(data.skipped.length, 'line was', 'lines were')} not read as {data.skipped.length === 1 ? 'a transaction' : 'transactions'}. <Button kind="text" onClick={() => open('skipped')}>Look at {data.skipped.length === 1 ? 'it' : 'them'}</Button></p>
+              )}
+              {rows.length > 0 && !scan && rec.status !== 'ok' && (
+                <Check checked={accept} onChange={(e) => setAccept(e.target.checked)}>{rec.status === 'mismatch' ? 'Save it although it does not add up. It stays marked in the import history.' : 'Save it without a balance check.'}</Check>
+              )}
+            </Stale>
           )}
         </div>
-        {usable && (
-          <Stale when={!current}>
-            {rows.length > 0 && <BalanceCheck rec={rec} owed={owed} count={rows.length} broken={first} ready={!scan || scan.ready} onShow={() => showRow(first)} typed={typed} always={file.scanned} onType={setTyped} />}
-            {data.skipped.length > 0 && (file.scanned || rec.status !== 'ok') && (
-              <p className="after">{many(data.skipped.length, 'line was', 'lines were')} not read as {data.skipped.length === 1 ? 'a transaction' : 'transactions'}. <Button kind="text" onClick={() => open('skipped')}>Look at {data.skipped.length === 1 ? 'it' : 'them'}</Button></p>
-            )}
-            {rows.length > 0 && !scan && rec.status !== 'ok' && (
-              <Check checked={accept} onChange={(e) => setAccept(e.target.checked)}>{rec.status === 'mismatch' ? 'Save it although it does not add up. It stays marked in the import history.' : 'Save it without a balance check.'}</Check>
-            )}
-          </Stale>
-        )}
       </Card>
       <Card id="views" className="stacked">
         {error && <Notice tone="bad">{error}</Notice>}
@@ -543,43 +627,70 @@ function Possible({ list, choices, onDecide }: { list: PreviewRow[]; choices: Re
 }
 
 function RowStatus({ row, choice, onChoose }: { row: PreviewRow; choice?: 'add' | 'skip'; onChoose: (c: 'add' | 'skip') => void }) {
-  if (row.status === 'new') return <span className="tag good">New</span>;
+  if (row.status === 'new') return <span className="import-new">New</span>;
   if (row.status === 'possible') return <span className="tag warn">{choice === 'add' ? 'Will be added' : choice === 'skip' ? 'Will be skipped' : 'Possible duplicate'}</span>;
   return choice === 'add' ? <><span className="tag warn">Will be added again</span><Button kind="link" small onClick={() => onChoose('skip')}>Undo</Button></> : <><span className="tag">Already stored</span><Button kind="link" small onClick={() => onChoose('add')}>Add anyway</Button></>;
 }
 
-function BalanceCheck({ rec, owed, count, broken, ready, always, onShow, typed, onType }: {
-  rec: Reconciliation; owed: boolean; count: number; broken: number; ready: boolean; always: boolean; onShow: () => void;
+function BalanceCheck({ rec, owed, count, broken, ready, always, line, onShow, typed, onType }: {
+  rec: Reconciliation; owed: boolean; count: number; broken: number; ready: boolean; always: boolean; line: PreviewRow[]; onShow: () => void;
   typed: { opening: string; closing: string; lastDay: string }; onType: (t: { opening: string; closing: string; lastDay: string }) => void;
 }) {
+  const { hidden } = usePrefs();
   // A card prints what is owed as a positive number, so show all three numbers that way.
   const show = (v: number | null, sign = false) => (v === null ? <span className="muted">Not in the file</span> : formatIDR(owed ? 0 - v : v, { sign }));
   const good = rec.status === 'ok' && ready && !rec.brokenAt.length;
   const field = (k: 'opening' | 'closing', label: string) => (
     <Field label={label} hint={typed[k].trim() && parseInput(typed[k]) === null ? 'Write it like 1.250.000,50' : undefined}>
-      <MoneyInput value={typed[k]} placeholder={rec[k] === null ? 'As printed' : plain(owed ? 0 - rec[k] : rec[k])} aria-invalid={!!typed[k].trim() && parseInput(typed[k]) === null} onChange={(e) => onType({ ...typed, [k]: e.target.value })} />
+      <MoneyInput value={typed[k]} placeholder={rec[k] === null || hidden ? 'As printed' : plain(owed ? 0 - rec[k] : rec[k])} aria-invalid={!!typed[k].trim() && parseInput(typed[k]) === null} onChange={(e) => onType({ ...typed, [k]: e.target.value })} />
     </Field>
   );
   return (
     <div className="check">
+      <Said tone={good ? 'good' : rec.status === 'mismatch' ? 'bad' : 'warn'} action={!good && broken >= 0 && <Button onClick={onShow}>Show row {broken + 1}</Button>}
+        title={good ? (rec.difference === 0 ? 'This statement adds up exactly' : 'The running balances add up') : rec.difference ? `Off by ${formatIDR(Math.abs(rec.difference))}` : rec.status === 'mismatch' || broken >= 0 ? 'The running balance does not follow' : 'Not checked yet'}>
+        {good ? (
+          <>{rec.difference !== 0 ? 'Every printed balance follows from the one before.' : rec.checkedBalances > 0 && `All ${rec.checkedBalances} running balances match too.`}</>
+        ) : rec.status === 'unknown' ? 'The file does not hold enough balances to check this. Type the opening and closing balance printed on the statement to check it.' : (
+          <>
+            {rec.difference ? 'A transaction may be missing or misread. ' : rec.difference === null && rec.status === 'ok' ? 'Type the opening and closing balance printed on the statement. ' : null}
+            {broken >= 0 && `The running balance first stops matching at row ${broken + 1}.`}
+          </>
+        )}
+      </Said>
       <div className="equation">
         <Stat label={owed ? 'Owed at the start' : 'Opening balance'} value={show(rec.opening)} />
         <i aria-hidden="true">+</i>
         <Stat label={owed ? 'Charges less payments' : 'Money in less money out'} value={show(rec.movement, true)} note={many(count, 'transaction')} />
-        <i aria-hidden="true">=</i>
+        {rec.difference ? <i className="off" role="img" aria-label="is not">≠</i> : <i aria-hidden="true">=</i>}
         <Stat label={owed ? 'Owed at the end' : 'Closing balance'} value={show(rec.closing)} />
       </div>
-      {good ? (
-        <Notice tone="good">{rec.difference === 0 ? 'This statement adds up exactly.' : 'Every printed balance follows from the one before.'}{rec.difference === 0 && rec.checkedBalances > 0 && ` All ${rec.checkedBalances} running balances match too.`}</Notice>
-      ) : rec.status === 'unknown' ? (
-        <Notice tone="warn">The file does not hold enough balances to check this. Type the opening and closing balance printed on the statement to check it.</Notice>
-      ) : (
-        <Notice tone={rec.status === 'mismatch' ? 'bad' : 'warn'} action={broken >= 0 && <Button onClick={onShow}>Show row {broken + 1}</Button>}>
-          {rec.difference ? <><b>Off by {formatIDR(Math.abs(rec.difference))}.</b> A transaction may be missing or misread. </> : rec.difference === null && rec.status === 'ok' ? 'Type the opening and closing balance printed on the statement. ' : null}
-          {broken >= 0 && `The running balance first stops matching at row ${broken + 1}.`}
-        </Notice>
-      )}
+      <Running rows={line} broken={broken} owed={owed} />
       {(always || rec.status !== 'ok' || typed.opening || typed.closing) && <div className="into">{field('opening', owed ? 'Owed at the start, as printed' : 'Opening balance, as printed')}{field('closing', owed ? 'Owed at the end, as printed' : 'Closing balance, as printed')}</div>}
+    </div>
+  );
+}
+
+/** The answer of the balance check, large enough to be the first thing seen. */
+const Said = ({ tone, title, action, children }: { tone: 'good' | 'warn' | 'bad'; title: string; action?: ReactNode; children: ReactNode }) => (
+  <div className={`import-said ${tone}`} role={tone === 'bad' ? 'alert' : undefined}><i><Icon name={tone === 'good' ? 'check' : 'warn'} size={20} /></i><div><b>{title}</b><small>{children}</small></div>{action}</div>
+);
+
+/** The printed running balance, row by row, with a mark where it first stops matching. The rows below hold the numbers. */
+function Running({ rows, broken, owed }: { rows: PreviewRow[]; broken: number; owed: boolean }) {
+  const points = rows.flatMap((r, i) => (r.balance === null ? [] : [[i, owed ? 0 - r.balance : r.balance] as const]));
+  if (points.length < 3) return null;
+  if (rows[0]!.date > rows.at(-1)!.date) points.reverse();
+  const values = points.map((p) => p[1]);
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const x = (n: number) => (n / (points.length - 1)) * 100;
+  const y = (v: number) => (high === low ? 50 : 100 - ((v - low) / (high - low)) * 100);
+  const line = points.map(([, v], n) => `${n ? `H${x(n)}V` : `M0 `}${y(v)}`).join('');
+  const at = points.findIndex(([i]) => i === broken);
+  return (
+    <div className={at >= 0 ? 'import-running off' : 'import-running'} aria-hidden="true">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path className="fill" d={`${line}V112H0Z`} /><path d={line} /></svg>
+      {at >= 0 && <i style={{ left: `${x(at)}%`, top: `${y(points[at]![1])}%` }} />}
     </div>
   );
 }
@@ -640,7 +751,7 @@ function Skipped({ list, used, onUse }: { list: SkippedLine[]; used: number[]; o
         <ul className="skipped">
           {rows.map((l) => (
             <li key={l.n} className={l.notable ? 'notable' : undefined}>
-              <small>{l.src}</small><span>{l.text}</span>
+              <small>{l.src}</small><span>{asPrinted(l.text)}</span>
               {onUse && l.notable && (used.includes(l.n) ? <span className="tag">Added as a row</span> : <Button small onClick={() => onUse(l, l.n)}>Make it a row</Button>)}
             </li>
           ))}

@@ -51,19 +51,19 @@ test('parts that do not add up exactly, or have the wrong sign, are refused and 
 });
 
 test('the flow and spending count each part in its own category, and stay balanced', () => {
-  const { db, bank, id } = shop();
+  const { db, id } = shop();
   route(db, 'POST split', { id, parts: halves });
   const f = buildFlow(db, MAY);
-  assert.equal(link(f, `a:${bank}`, 'c:groceries'), 30_000_000);
-  assert.equal(link(f, `a:${bank}`, 'c:housing'), 15_000_000);
-  assert.equal(link(f, `a:${bank}`, 'c:shopping'), 0);
+  assert.equal(link(f, 'a:all', 'c:groceries'), 30_000_000);
+  assert.equal(link(f, 'a:all', 'c:housing'), 15_000_000);
+  assert.equal(link(f, 'a:all', 'c:shopping'), 0);
   assert.equal(f.totals.spending, 45_000_000);
   // A count is of transactions: the one payment reaches its merchant once.
   assert.deepEqual(f.links.filter((l) => l.target.startsWith('m:')).map((l) => l.count), [1, 1]);
   assert.deepEqual(imbalances(f), []);
   // Saving again replaces the parts.
   route(db, 'POST split', { id, parts: [{ amount: -40_000_000, category: 'groceries' }, { amount: -5_000_000, category: 'groceries', note: 'Contoh' }] });
-  assert.equal(link(buildFlow(db, MAY), `a:${bank}`, 'c:groceries'), 45_000_000);
+  assert.equal(link(buildFlow(db, MAY), 'a:all', 'c:groceries'), 45_000_000);
   assert.deepEqual(all(db, 'SELECT amount FROM parts ORDER BY id').map((p) => (p as { amount: number }).amount), [-40_000_000, -5_000_000]);
 });
 
@@ -84,12 +84,12 @@ test('undoing the import deletes the parts', () => {
 });
 
 test('an applied transfer is not counted even when it has parts, and cannot be split', () => {
-  const { db, bank, id } = shop();
+  const { db, id } = shop();
   route(db, 'POST split', { id, parts: halves });
   run(db, "INSERT INTO transfers (out_id, status, kind, reason) VALUES (?, 'confirmed', 'own', 'Contoh')", id);
   const f = buildFlow(db, MAY);
   assert.equal(f.totals.spending, 0);
-  assert.equal(link(f, `a:${bank}`, 'x:to-own'), 45_000_000);
+  assert.equal(link(f, 'a:all', 'x:to-own'), 45_000_000);
   assert.deepEqual(imbalances(f), []);
   assert.throws(() => route(db, 'POST split', { id, parts: halves }), /own transfer/);
   route(db, 'POST split/remove', { id }); // taking parts away stays possible

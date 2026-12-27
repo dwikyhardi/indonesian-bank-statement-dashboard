@@ -2,9 +2,11 @@ import { useState, type FormEvent } from 'react';
 import type { Account } from '../../../shared/api.ts';
 import { formatDate } from '../../../shared/dates.ts';
 import { useApp } from '../app.tsx';
+import { AccountMark } from '../marks.tsx';
+import { setHidden, setTheme, usePrefs } from '../prefs.ts';
 import { ACCOUNT_TYPES } from '../roles.ts';
-import { Button, Card, Choice, Dialog, Empty, Field, Input, LinkButton, Money, Notice, PageHead, Select, Tabs } from '../ui.tsx';
-import { Backup } from './backup.tsx';
+import { Button, Card, Dialog, Empty, Field, Input, LinkButton, Money, Notice, PageHead, Segmented, Select, Tabs } from '../ui.tsx';
+import { Backup, SettingRow } from './backup.tsx';
 import { Categories } from './categories.tsx';
 import './settings.css';
 
@@ -41,32 +43,32 @@ export default function Settings() {
       } />
       <Tabs label="Settings" tabs={[{ id: 'accounts', name: 'Accounts', count: state.accounts.length }, { id: 'categories', name: 'Categories' }, { id: 'look', name: 'Appearance & demo' }, { id: 'data', name: 'Your data' }]}>
         {(tab) => tab === 'accounts' ? <Accounts /> : tab === 'categories' ? <Categories /> : tab === 'look' ? (
-          <div className="grid-2">
-            <Appearance />
-            <Card title="Demo mode" sub="Made-up accounts and transactions in a separate database. Your own data is never mixed in.">
-              <div className="row">
-                <Button kind={demo ? 'primary' : 'plain'} onClick={() => setMode(demo ? 'real' : 'demo')}>{demo ? 'Use my own data' : 'Show demo data'}</Button>
+          <Card>
+            <ul className="set-rows">
+              <Appearance />
+              <SettingRow icon="table" title="Demo mode" text="Made-up accounts and transactions in a separate database. Your own data is never mixed in.">
                 {demo && <Button busy={busy} onClick={reset}>Reset demo data</Button>}
-              </div>
-            </Card>
-          </div>
+                <Button kind={demo ? 'primary' : 'plain'} onClick={() => setMode(demo ? 'real' : 'demo')}>{demo ? 'Use my own data' : 'Show demo data'}</Button>
+              </SettingRow>
+            </ul>
+          </Card>
         ) : (
           <>
             <Backup />
             <Card title={demo ? 'Unencrypted files of the demo data' : 'Unencrypted files'}>
-              <div className="data">
-                <Notice tone="warn">These files are not encrypted. Anyone who gets one can read every transaction in it, so keep them somewhere private.</Notice>
-                <div className="downloads">
-                  <LinkButton icon="import" href={`/api/${mode}/backup.db`} download>Plain backup</LinkButton><p>Everything in one database file, without a password. Less safe than the encrypted backup.</p>
-                  <LinkButton icon="import" href={`/api/${mode}/export.csv`} download>Transactions as CSV</LinkButton><p>For a spreadsheet: date, account, amount, merchant, category.</p>
-                  <LinkButton icon="import" href={`/api/${mode}/export.json`} download>Everything as JSON</LinkButton><p>For other programs. Amounts are in sen, 1/100 rupiah.</p>
-                </div>
-              </div>
+              <Notice tone="warn">These files are not encrypted. Anyone who gets one can read every transaction in it, so keep them somewhere private.</Notice>
+              <ul className="set-rows">
+                <SettingRow icon="stack" title="Plain backup" text="Everything in one database file, without a password. Less safe than the encrypted backup."><LinkButton icon="import" aria-label="Download the plain backup" href={`/api/${mode}/backup.db`} download>Download</LinkButton></SettingRow>
+                <SettingRow icon="table" title="Transactions as CSV" text="For a spreadsheet: date, account, amount, merchant, category."><LinkButton icon="import" aria-label="Download transactions as CSV" href={`/api/${mode}/export.csv`} download>Download</LinkButton></SettingRow>
+                <SettingRow icon="list" title="Everything as JSON" text="For other programs. Amounts are in sen, 1/100 rupiah."><LinkButton icon="import" aria-label="Download everything as JSON" href={`/api/${mode}/export.json`} download>Download</LinkButton></SettingRow>
+              </ul>
             </Card>
-            <Card title="Delete everything" className="danger-zone">
-              {demo ? <p>You are looking at demo data. Switch to your own data to delete it.</p> : (
-                <div className="row"><p>Removes all accounts, transactions and settings from this computer.</p><Button kind="danger" icon="trash" onClick={() => setErase(true)}>Delete everything…</Button></div>
-              )}
+            <Card className="danger-zone">
+              <ul className="set-rows">
+                <SettingRow icon="trash" title="Delete everything" text={demo ? 'You are looking at demo data. Switch to your own data to delete it.' : 'Removes all accounts, transactions and settings from this computer. This cannot be undone.'}>
+                  {!demo && <Button kind="danger" onClick={() => setErase(true)}>Delete everything…</Button>}
+                </SettingRow>
+              </ul>
             </Card>
           </>
         )}
@@ -91,18 +93,26 @@ function Accounts() {
     run(send('accounts', { id: edit === 'new' ? undefined : edit!.id, name: f.get('name'), type: f.get('type'), institution: f.get('institution') }), 'Account saved.', () => setEdit(null));
   };
   return (
-    <Card aside={<Button icon="plus" onClick={() => setEdit('new')}>Add an account</Button>}>
-      {!state.accounts.length ? <Empty>No accounts yet. Importing a statement adds one.</Empty> : (
-        <ul className="accounts">
-          {state.accounts.map((a) => (
-            <li key={a.id}>
-              <div><b>{a.name}</b><small>{ACCOUNT_TYPES.find((t) => t[0] === a.type)?.[1]}{a.institution && ` · ${a.institution}`}{a.last4 && ` · ends in ${a.last4}`}</small></div>
-              <div className="amount">{a.balance === null ? <span className="muted">No balance</span> : <Money value={a.balance} strong />}<small>{a.balanceDate ? `on ${formatDate(a.balanceDate)}` : ''}</small></div>
-              <span className="row"><Button kind="ghost" small onClick={() => setEdit(a)} aria-label={`Edit ${a.name}`}>Edit</Button><Button kind="ghost" small icon="trash" onClick={() => setDrop(a)} aria-label={`Delete ${a.name}`} title="Delete" /></span>
-            </li>
-          ))}
-        </ul>
-      )}
+    <Card title="Your accounts" aside={<Button icon="plus" onClick={() => setEdit('new')}>Add an account</Button>}>
+      {!state.accounts.length ? <Empty>No accounts yet. Importing a statement adds one.</Empty> : [false, true].map((owe) => {
+        const list = state.accounts.filter((a) => (a.type === 'credit' || a.type === 'loan') === owe);
+        return list.length > 0 && (
+          <section key={String(owe)} className="account-group">
+            <h3>{owe ? 'What you owe' : 'What you own'}</h3>
+            <ul className="accounts">
+              {list.map((a) => (
+                <li key={a.id}>
+                  <AccountMark type={a.type} />
+                  <div><b>{a.name}</b><small>{ACCOUNT_TYPES.find((t) => t[0] === a.type)?.[1]}{a.institution && ` · ${a.institution}`}{a.last4 && ` · ends in ${a.last4}`}</small></div>
+                  <div className="held"><span>{count(a.transactions, 'transaction')}</span><small>{count(a.statements, 'statement')}</small></div>
+                  <span className="acts"><Button kind="ghost" small onClick={() => setEdit(a)} aria-label={`Edit ${a.name}`}>Edit</Button><Button kind="ghost" small icon="trash" onClick={() => setDrop(a)} aria-label={`Delete ${a.name}`} title="Delete" /></span>
+                  <div className="amount">{a.balance === null ? <span className="muted">No balance</span> : <Money value={a.balance} strong />}<small>{a.balanceDate ? `on ${formatDate(a.balanceDate)}` : ''}</small></div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
       {edit && (
         <Dialog title={edit === 'new' ? 'Add an account' : 'Edit account'} onClose={() => setEdit(null)}>
           <form className="form" onSubmit={save}>
@@ -123,22 +133,17 @@ function Accounts() {
   );
 }
 
-type Theme = 'system' | 'light' | 'dark';
 function Appearance() {
-  const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme as Theme | undefined) ?? 'system');
-  const choose = (t: Theme) => {
-    setTheme(t);
-    if (t === 'system') delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = t;
-    try {
-      if (t === 'system') localStorage.removeItem('theme');
-      else localStorage.setItem('theme', t);
-    } catch { /* private window: the choice lasts until the page is closed */ }
-  };
+  const { theme, hidden } = usePrefs();
   return (
-    <Card title="Appearance">
-      <Choice legend="Colours" quiet value={theme} onChange={choose} options={[['system', 'Follow this device'], ['light', 'Light'], ['dark', 'Dark']]} />
-    </Card>
+    <>
+      <SettingRow icon="moon" title="Colours" text="System follows this device.">
+        <Segmented label="Colours" value={theme} onChange={setTheme} options={[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]} />
+      </SettingRow>
+      <SettingRow icon={hidden ? 'hide' : 'eye'} title="Amounts" text="Hide them while someone else can see your screen.">
+        <Segmented label="Amounts" value={hidden ? 'hidden' : 'shown'} onChange={(v) => setHidden(v === 'hidden')} options={[['shown', 'Shown'], ['hidden', 'Hidden']]} />
+      </SettingRow>
+    </>
   );
 }
 
@@ -155,7 +160,7 @@ function Erase({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Delete everything?" onClose={onClose}>
       <form className="form" onSubmit={run}>
-        <p>This cannot be undone. It removes your own data from this computer: all accounts, transactions, imports, categories, budgets, debt terms, planned items and saved layouts, and the safety copies made before a restore or an update. The demo data goes too.</p>
+        <p>This cannot be undone. It removes your own data from this computer: all accounts, transactions, imports, categories, budgets, debt terms, planned items, goals and saved layouts, and the safety copies made before a restore or an update. The demo data goes too.</p>
         <p>These stay: your password, and any export or backup you already downloaded. Delete those files yourself if you no longer want them.</p>
         <Field label="Type DELETE to confirm"><Input value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus /></Field>
         <div className="row end"><Button onClick={onClose}>Cancel</Button><Button kind="danger" type="submit" busy={busy} disabled={text !== 'DELETE'}>Delete everything</Button></div>

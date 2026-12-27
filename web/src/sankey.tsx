@@ -1,26 +1,14 @@
-import { sankeyLinkHorizontal } from 'd3-sankey';
 import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Flow, FlowLink, FlowNode, NodeKind } from '../../shared/api.ts';
-import { formatIDR, formatShort } from '../../shared/money.ts';
+import { formatIDR, formatShort } from './money.ts';
 import { Tip, useWidth, type TipAt } from './charts.tsx';
-import { EDGE, place, readable, stages, wholeFlow, type DraftLink, type DraftNode, type PlacedLink, type PlacedNode } from './sankey-layout.ts';
+import { BAR, place, type Band, type Columns, type Placed } from './sankey-layout.ts';
 import { Button } from './controls.tsx';
 import { Count, ListEnd, useShown } from './list.tsx';
-
-/** Colour says what something is, never how large it is. */
-export const ROLE: Record<NodeKind, { color: string; label: string }> = {
-  income: { color: 'var(--c-aqua)', label: 'Income' }, refund: { color: 'var(--c-aqua)', label: 'Income' }, drawn: { color: 'var(--c-yellow)', label: 'From savings or credit' },
-  account: { color: 'var(--c-blue)', label: 'Accounts' }, credit: { color: 'var(--c-violet)', label: 'Cards & loans' },
-  expense: { color: 'var(--c-orange)', label: 'Spending' }, merchant: { color: 'var(--c-orange)', label: 'Spending' }, fees: { color: 'var(--c-magenta)', label: 'Fees & interest' },
-  debt: { color: 'var(--c-red)', label: 'Debt' }, savings: { color: 'var(--c-green)', label: 'Saved' }, saved: { color: 'var(--c-green)', label: 'Saved' },
-  own: { color: 'var(--c-grey)', label: 'Grouped or outside' }, other: { color: 'var(--c-grey)', label: 'Grouped or outside' }, todo: { color: 'var(--c-grey)', label: 'Needs a category' },
-};
+import { flowColor } from './marks.tsx';
 
 /** What was clicked: the key the server knows it by, and how to name it. */
 export interface Pick { key: string; title: string; value: number; kind: NodeKind; isLink: boolean }
-
-/** A link takes the colour of the end that is not an account. */
-const tint = (a: FlowNode, b: FlowNode) => ROLE[a.layer === 'account' && b.layer !== 'account' ? b.kind : a.kind].color;
 
 /** Links touching a node hold each transaction once, except that categories pass theirs on. */
 const countOf = (n: FlowNode, links: FlowLink[]) =>
@@ -32,75 +20,83 @@ export const shareOf = (value: number, total: number) => {
 };
 export const totalOf = (flow: Flow) => flow.nodes.reduce((t, n) => t + (n.layer === 'source' ? n.value : 0), 0);
 
-export function Sankey({ flow, onPick }: { flow: Flow; onPick: (p: Pick) => void }) {
+/** Money in, your accounts, and what it went to. With `merchants`, the largest ones stand next to their category. */
+export function Sankey({ flow, merchants, onPick }: { flow: Flow; merchants: boolean; onPick: (p: Pick) => void }) {
   const [box, width] = useWidth<HTMLDivElement>();
-  // In the order of ROLE, so the legend reads from sources to what is left.
-  const present = new Set(flow.nodes.map((n) => ROLE[n.kind].label));
-  const roles = [...new Map(Object.entries(ROLE).map(([kind, r]) => [r.label, { ...r, todo: kind === 'todo' }])).values()].filter((r) => present.has(r.label));
-  const steps = useMemo(() => stages(flow), [flow]);
-  const most = Math.max(...steps.map((s) => s.total));
-  const whole = useMemo(() => wholeFlow(flow), [flow]);
-  const right = width > 1000 ? 176 : 150;
-  // Long account chains need more columns, so the room per column decides, not the screen alone.
-  const narrow = (width - right) / Math.max(...whole.nodes.map((n) => n.col), 1) < 135;
-  const perColumn = Math.max(...[...new Set(whole.nodes.map((n) => n.col))].map((c) => whole.nodes.filter((n) => n.col === c).length));
+  const inner = { flow, width, onPick };
+  const { left: wide, right } = useMemo(() => {
+    const widest = (layer: FlowNode['layer'], beside: number) => Math.max(0, ...flow.nodes.filter((n) => n.layer === layer).map((n) => widthOf(n.name, NAME) + beside));
+    return { left: Math.max(60, widest('source', 14)), right: widest('category', 0) + BAR + 9 + 24 + 74 }; // 74 holds any short amount
+  }, [flow]);
+  if (width < 520) {
+    // Too narrow for names on both sides of the accounts, so it comes in two halves. The same amount is equally thick in both.
+    const source = Math.min(wide, width * 0.55), category = Math.max(width * 0.24, width - right);
+    const half = { merchant: null, tall: 210 };
+    return (
+      <div className="sankey" ref={box}>
+        {width > 0 && <>
+          <figure><figcaption>Came in</figcaption><Diagram {...inner} {...half} source={{ x: source, out: source + BAR }} account={{ x: width - BAR, out: width }} category={null} name="Came in" /></figure>
+          <figure><figcaption>Went to</figcaption><Diagram {...inner} {...half} source={null} account={{ x: 0, out: BAR }} category={{ x: category, out: width }} name="Went to" /></figure>
+        </>}
+      </div>
+    );
+  }
+  const left = Math.min(wide, width * 0.3), all = merchants && width >= ALL;
+  const share = !all && width > 700; // of all money, 56 px next to each amount
+  const ends = Math.min(right + (share ? 56 : 0), all ? 270 : width * 0.5);
+  const merchant = width - Math.max(230, Math.min(290, width * 0.25));
+  const category = all ? merchant - 50 - ends : width - ends;
+  const hub = left + (category - left) * 0.45;
   return (
     <div className="sankey" ref={box}>
-      <ul className="legend" aria-label="Colours">{roles.map((r) => <li key={r.label}><i className={r.todo ? 'todo' : ''} style={{ '--c': r.color } as CSSProperties} />{r.label}</li>)}</ul>
-      {width > 0 && (narrow ? steps.map((s) => {
-        const count = Math.max(s.nodes.filter((n) => n.col === 0).length, s.nodes.filter((n) => n.col === 1).length);
-        // The same amount is equally thick in every step.
-        return (
-          <figure key={s.title}>
-            <figcaption>{s.title}</figcaption>
-            <Diagram draft={s} flow={flow} onPick={onPick} width={width} height={Math.round((s.total / most) * 230) + (count - 1) * 24 + 2 * EDGE} pad={24} right={0} name={s.title} />
-          </figure>
-        );
-      }) : <Diagram draft={whole} flow={flow} onPick={onPick} width={width} height={Math.min(860, Math.max(440, perColumn * 38))} pad={17} right={right} name="Money flow" />)}
+      <Diagram {...inner} tall={330} head share={share} source={{ x: left, out: left + BAR }} account={{ x: hub, out: hub + BAR }} category={{ x: category, out: all ? category + ends : width }}
+        merchant={all ? { x: merchant, out: width } : null} name="Money flow" />
     </div>
   );
 }
+/** The least width with a column of merchants. The switch on the Overview is hidden below it, in overview.css. */
+const ALL = 900;
 
-const line = sankeyLinkHorizontal();
-const NAME = '550 13px system-ui', AMOUNT = '400 12.5px system-ui'; // as in overview.css
+/** A band between two bars. Its edges are the same curve, so bands that start side by side never cover each other. */
+function ribbon(b: Band, least: number): string {
+  const [x0, x1, h] = [b.from.out, b.to.x, Math.max(least, b.width) / 2], m = (x0 + x1) / 2;
+  return `M${x0},${b.y0 - h}C${m},${b.y0 - h} ${m},${b.y1 - h} ${x1},${b.y1 - h}V${b.y1 + h}C${m},${b.y1 + h} ${m},${b.y0 + h} ${x0},${b.y0 + h}Z`;
+}
+const NAME = '550 13.5px system-ui', AMOUNT = '400 13px system-ui'; // as in overview.css
 let pen: CanvasRenderingContext2D | null = null;
-function fit(text: string, room: number, font: string): string {
-  pen ??= document.createElement('canvas').getContext('2d')!;
-  pen.font = font;
-  if (pen.measureText(text).width <= room) return text;
+const widthOf = (text: string, font: string) => ((pen ??= document.createElement('canvas').getContext('2d')!), (pen.font = font), pen.measureText(text).width);
+function fit(text: string, room: number): string {
+  if (widthOf(text, NAME) <= room) return text;
   let cut = text;
-  while (cut.length > 1 && pen.measureText(`${cut}…`).width > room) cut = cut.slice(0, -1);
+  while (cut.length > 1 && widthOf(`${cut}…`, NAME) > room) cut = cut.slice(0, -1);
   return `${cut.trimEnd()}…`;
 }
-const widthOf = (text: string, font: string) => (fit('', 0, font), pen!.measureText(text).width);
 
-function Diagram({ draft, flow, width, height, pad, right, name, onPick }: {
-  draft: { nodes: DraftNode[]; links: DraftLink[] }; flow: Flow; width: number; height: number; pad: number; right: number; name: string; onPick: (p: Pick) => void;
-}) {
-  const { nodes, links } = useMemo(() => place(draft, { width, height, right, pad, bar: 11 }), [draft, width, height, right, pad]);
+function Diagram({ flow, width, tall, source, account, category, merchant, name, head, share: shares, onPick }: Columns & { flow: Flow; width: number; tall: number; name: string; head?: boolean; share?: boolean; onPick: (p: Pick) => void }) {
+  const top = head ? 34 : 6;
+  const { nodes, bands, height } = useMemo(() => place(flow, { source, account, category, merchant }, tall, top), [flow, width, !!merchant]);
   const [hot, setHot] = useState<{ id: string; at: TipAt } | null>(null);
   const [cursor, setCursor] = useState(0);
   const svg = useRef<SVGSVGElement>(null);
   const total = totalOf(flow);
-  const columns = [...new Set(nodes.map((n) => n.x0))].sort((a, b) => a - b);
-  const lastX = columns.at(-1)!;
-  /** Pixels a label may use before it meets the next column. */
-  const roomOf = (n: PlacedNode) => (right === 0 ? width / 2 - 22 : n.x0 === lastX ? right - 10 : columns[columns.indexOf(n.x0) + 1]! - n.x1 - 14);
-  const beside = (n: PlacedNode) => roomOf(n) - widthOf(formatShort(n.node.value), AMOUNT) - 6; // what the amount leaves for the name
-  const labelled = useMemo(() => readable(nodes, 15.5, (n) => widthOf(n.node.name, NAME) > beside(n)), [nodes]);
-  const idOf = (l: PlacedLink) => `${l.source.key}>${l.target.key}`;
-  // One tab stop for the whole diagram; arrow keys walk through each node and then its links.
-  const order = [...nodes].sort((a, b) => a.x0 - b.x0 || a.y0 - b.y0).flatMap((n) => [n.key, ...links.filter((l) => l.source === n).sort((a, b) => a.y0 - b.y0).map(idOf)]);
-  const hotNode = nodes.find((n) => n.key === hot?.id), hotLink = links.find((l) => idOf(l) === hot?.id);
-  const lit = (l: PlacedLink) => !hot || l === hotLink || l.source === hotNode || l.target === hotNode;
-  const litNode = (n: PlacedNode) => !hot || n === hotNode || hotLink?.source === n || hotLink?.target === n || links.some((l) => lit(l) && (l.source === n || l.target === n));
+  /** A band has the colour of where the money came from or went to, never that of the accounts between. A merchant has that of its category. */
+  const tint = (n: Placed): string => (n.col === 3 ? tint(bands.find((b) => b.to === n)!.from) : flowColor(n.node.id, n.node.kind));
+  const tintOf = (b: Band) => tint(b.to.col === 1 ? b.from : b.to);
+  const idOf = (b: Band) => `${b.link.source}>${b.link.target}`;
+  // One tab stop for the whole diagram; arrow keys walk through each bar and then its bands.
+  const order = [...nodes].sort((a, b) => a.col - b.col || a.y - b.y).flatMap((n) => [n.node.id, ...bands.filter((b) => b.from === n).map(idOf)]);
+  const hotNode = nodes.find((n) => n.node.id === hot?.id), hotBand = bands.find((b) => idOf(b) === hot?.id);
+  // A category lights up with its merchants, and a merchant with its category.
+  const near = (b: Band) => b === hotBand || b.from === hotNode || b.to === hotNode;
+  const lit = (b: Band) => !hot || near(b) || (b.to.col === 2 && bands.some((c) => c.from === b.to && near(c))) || (b.from.col === 2 && hotBand?.to === b.from);
+  const litNode = (n: Placed) => !hot || n === hotNode || bands.some((b) => lit(b) && (b.from === n || b.to === n));
 
   const where = (e: PointerEvent): TipAt => {
     const r = svg.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  const nodePick = (n: PlacedNode): Pick => ({ key: n.node.id, title: n.node.name, value: n.node.value, kind: n.node.kind, isLink: false });
-  const linkPick = (l: PlacedLink): Pick => ({ key: `${l.link.source}>${l.link.target}`, title: `${l.source.node.name} to ${l.target.node.name}`, value: l.value, kind: (l.source.node.kind === 'drawn' ? l.source : l.target).node.kind, isLink: true });
+  const nodePick = (n: Placed): Pick => ({ key: n.node.id, title: n.node.name, value: n.node.value, kind: n.node.kind, isLink: false });
+  const bandPick = (b: Band): Pick => ({ key: idOf(b), title: `${b.from.node.name} to ${b.to.node.name}`, value: b.link.value, kind: (b.from.node.kind === 'drawn' ? b.from : b.to).node.kind, isLink: true });
   const on = (id: string, at: TipAt, pick: Pick) => ({
     'data-id': id, role: 'button', tabIndex: order[Math.min(cursor, order.length - 1)] === id ? 0 : -1,
     onPointerMove: (e: PointerEvent) => e.pointerType !== 'touch' && setHot({ id, at: where(e) }),
@@ -120,38 +116,45 @@ function Diagram({ draft, flow, width, height, pad, right, name, onPick }: {
     }
   };
   const tip = hotNode ? { title: hotNode.node.name, value: hotNode.node.value, count: countOf(hotNode.node, flow.links) }
-    : hotLink ? { title: `${hotLink.source.node.name} → ${hotLink.target.node.name}`, value: hotLink.value, count: hotLink.link.count } : null;
+    : hotBand ? { title: `${hotBand.from.node.name} → ${hotBand.to.node.name}`, value: hotBand.link.value, count: hotBand.link.count } : null;
   const say = (title: string, value: number, count: number) => `${title}: ${formatIDR(value)}, ${shareOf(value, total)} of all money, ${count ? `${count} transactions` : 'calculated'}`;
+  const hub = nodes.find((n) => n.col === 1);
 
   return (
     <div className="diagram">
-      <svg ref={svg} width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="group" aria-label={`${name}. Use the arrow keys to move and Enter to open transactions. The table view has the same numbers.`} onKeyDown={onKeyDown} className={hot ? 'focus' : undefined}>
-        {[...links].sort((a, b) => b.value - a.value).map((l) => {
-          const id = idOf(l), d = line(l as never)!;
+      <svg ref={svg} width={width} height={height + 6} viewBox={`0 0 ${width} ${height + 6}`} role="group" aria-label={`${name}. Use the arrow keys to move and Enter to open transactions. The table view has the same numbers.`} onKeyDown={onKeyDown} className={hot ? 'focus' : undefined}>
+        {head && <g className="s-head" aria-hidden="true">
+          <text x={source!.out} y={14} textAnchor="end">Came in</text>
+          {hub && <text x={hub.x + BAR / 2} y={14} textAnchor="middle">{fit(hub.node.name, category!.x - source!.out - 80)}</text>}
+          <text x={category!.x} y={14}>Went to</text>
+          {merchant && <text x={merchant.x} y={14}>Largest merchants</text>}
+        </g>}
+        {bands.map((b) => {
+          const id = idOf(b);
           return (
-            <g key={id} className={`s-link${lit(l) ? ' lit' : ''}`} style={{ '--c': tint(l.source.node, l.target.node) } as CSSProperties}
-              {...on(id, { x: (l.source.x1 + l.target.x0) / 2, y: (l.y0 + l.y1) / 2 }, linkPick(l))} aria-label={say(`${l.source.node.name} to ${l.target.node.name}`, l.value, l.link.count)}>
-              <path d={d} className="hit" strokeWidth={Math.max(9, l.width)} />
-              <path d={d} className="flow" strokeWidth={Math.max(1, l.width)} />
+            <g key={id} className={`s-link${lit(b) ? ' lit' : ''}`} {...on(id, { x: (b.from.out + b.to.x) / 2, y: (b.y0 + b.y1) / 2 }, bandPick(b))} aria-label={say(`${b.from.node.name} to ${b.to.node.name}`, b.link.value, b.link.count)}>
+              <path d={ribbon(b, 9)} className="hit" />
+              <path d={ribbon(b, 1.2)} className="flow" style={{ '--col': b.from.col, fill: tintOf(b) } as CSSProperties} />
             </g>
           );
         })}
         {nodes.map((n) => {
-          const end = n.x0 === lastX && right === 0; // no margin to the right, so write leftwards
-          const room = roomOf(n), show = labelled.has(n.key), two = labelled.get(n.key) === 2;
-          const h = Math.max(2, n.y1 - n.y0), mid = (n.y0 + n.y1) / 2, amount = formatShort(n.node.value);
-          const x = end ? n.x0 - 7 : n.x1 + 7;
-          const label = fit(n.node.name, two ? room : beside(n), NAME);
+          const h = Math.max(3, n.h), mid = n.y + n.h / 2, amount = formatShort(n.node.value), before = n.col === 0;
+          const end = n.out - (n.col === 2 && merchant ? 10 : 0); // where the amount of a row ends
+          const share = shares && n.col === 2 ? shareOf(n.node.value, total).replace('under ', '<') : null;
+          const label = fit(n.node.name, before ? n.x - 10 : end - n.x - BAR - 24 - widthOf(amount, AMOUNT) - (share ? 56 : 0));
           return (
-            <g key={n.key} className={`s-node${litNode(n) ? ' lit' : ''}${n.node.kind === 'todo' ? ' todo' : ''}`} style={{ '--c': ROLE[n.node.kind].color } as CSSProperties}
-              {...on(n.key, { x: n.x1, y: mid }, nodePick(n))} aria-label={say(n.node.name, n.node.value, countOf(n.node, flow.links))}>
-              <rect className="hit" x={end ? n.x0 - room * 0.8 : n.x0} y={mid - Math.max(h, 18) / 2} width={show ? room * 0.8 + 11 : 11} height={Math.max(h, 18)} />
-              <rect className="bar" x={n.x0} y={mid - h / 2} width={n.x1 - n.x0} height={h} rx={Math.min(2.5, h / 2)} />
-              {show && (two ? (
-                <text textAnchor={end ? 'end' : 'start'}><tspan x={x} y={mid - 3}>{label}</tspan><tspan x={x} y={mid + 13} className="amount">{amount}</tspan></text>
-              ) : (
-                <text textAnchor={end ? 'end' : 'start'} x={x} y={mid + 4.5}>{label}<tspan dx="5" className="amount">{amount}</tspan></text>
-              ))}
+            <g key={n.node.id} className={`s-node${litNode(n) ? ' lit' : ''}${n.node.kind === 'todo' ? ' todo' : ''}`} style={{ '--c': tint(n) } as CSSProperties}
+              {...on(n.node.id, { x: before ? n.x : n.x + BAR, y: mid }, nodePick(n))} aria-label={say(n.node.name, n.node.value, countOf(n.node, flow.links))}>
+              {n.col !== 1 && <rect className="hit" x={before ? 0 : n.x} y={mid - Math.max(h, before ? 40 : 24) / 2} width={before ? n.x + BAR : end - n.x} height={Math.max(h, before ? 40 : 24)} rx="6" />}
+              <rect className="bar" x={n.x} y={mid - h / 2} width={BAR} height={h} rx={Math.min(3, h / 2)} />
+              {before ? <text textAnchor="end" x={n.x - 9} y={mid - 4}>{label}<tspan x={n.x - 9} dy="18" className="amount">{amount}</tspan></text> : n !== hub && (
+                <>
+                  <text x={n.x + BAR + 9} y={mid + 4.5}>{label}</text>
+                  {share && <text textAnchor="end" x={end - 78} y={mid + 4.5} className="amount">{share}</text>}
+                  <text textAnchor="end" x={end} y={mid + 4.5} className="amount">{amount}</text>
+                </>
+              )}
             </g>
           );
         })}

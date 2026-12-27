@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import type { CategoryKind, StoredCategory } from '../../../shared/categories.ts';
 import { useApp, useDb } from '../app.tsx';
+import { CategoryMark } from '../marks.tsx';
 import { Button, Card, Dialog, Field, GROUPS, Input, Notice, Select, Spinner, Views } from '../ui.tsx';
 import './categories.css';
 
@@ -24,19 +25,23 @@ export function Categories() {
   const shown = data.filter((c) => c.kind === kind);
   return (
     <>
-      <Views label="Kind" value={kind} onChange={setKind} options={GROUPS.map(([k, name]) => [k, name, data.filter((c) => c.kind === k).length] as const)} />
-      <Card title={GROUPS.find(([k]) => k === kind)![1]} className="category-group" aside={<Button small icon="plus" aria-label="Add a category" onClick={() => setEdit(kind)}>Add a category</Button>}>
-        <ul>
+      <div className="ce-head">
+        <Views label="Kind" value={kind} onChange={setKind} options={GROUPS.map(([k, name]) => [k, name, data.filter((c) => c.kind === k).length] as const)} />
+        <Button icon="plus" onClick={() => setEdit(kind)}>Add a category</Button>
+      </div>
+      <Card>
+        <ul className="ce-list" aria-label={GROUPS.find(([k]) => k === kind)![1]}>
           {shown.map((c) => (
-            <li key={c.id}>
-              <div>
-                <span className="name"><b>{c.name}</b>{c.hidden && <span className="tag">Hidden</span>}</span>
-                <small>{[c.own ? 'Your own' : 'Built-in', count(c.transactions, 'transaction'), c.merchants > 0 && count(c.merchants, 'merchant'), c.budgets > 0 && 'Has a budget'].filter(Boolean).join(' · ')}</small>
-              </div>
+            <li key={c.id} className={c.hidden ? 'ce-off' : undefined}>
+              <CategoryMark id={c.id} small />
+              <span className="ce-name"><b>{c.name}</b>{c.hidden && <span className="tag">Hidden</span>}{c.budgets > 0 && <span className="tag">Has a budget</span>}</span>
+              <span className="ce-use"><small>{c.own && 'Your own'}</small>
+              <small>{count(c.transactions, 'transaction')}</small>
+              <small>{c.merchants > 0 && count(c.merchants, 'merchant')}</small></span>
               <span className="row">
+                {c.own && <Button kind="ghost" small icon="trash" title="Remove" aria-label={`Remove ${c.name}`} onClick={() => setDrop(c)} />}
                 <Button kind="ghost" small aria-label={`Rename ${c.name}`} onClick={() => setEdit(c)}>Rename</Button>
                 <Button kind="ghost" small aria-label={`${c.hidden ? 'Show' : 'Hide'} ${c.name}`} onClick={() => hide(c)}>{c.hidden ? 'Show' : 'Hide'}</Button>
-                {c.own && <Button kind="ghost" small icon="trash" aria-label={`Remove ${c.name}`} onClick={() => setDrop(c)}>Remove</Button>}
               </span>
             </li>
           ))}

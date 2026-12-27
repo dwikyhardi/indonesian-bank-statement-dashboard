@@ -56,14 +56,17 @@ not repeat them.
 | --- | --- |
 | `shared/` | Money, dates, categories, and the types of API replies |
 | `server/main.ts`, `http.ts`, `auth.ts`, `paths.ts` | Start-up, request checks and headers, sign-in, data folder |
-| `server/api.ts`, `routes/` | Data routes; `routes/` holds one file per feature (split, categories, cash, backup, trends) |
+| `server/api.ts`, `routes/` | Data routes; `routes/` holds one file per feature (split, categories, cash, backup, trends, goals) |
 | `server/input.ts`, `databases.ts`, `db.ts` | Input checks and shared query parts; the two open databases; the schema and its update steps |
 | `server/import/` | Reading files: `pdf`, `ocr`, `csv`, then `formats` (known banks) or `guess`, `statement` (rows and balance check), `commit` (duplicates, saving) |
-| `server/logic/` | Merchants, transfers, flow, balances, recurring payments, debts, forecast, trends, what changed this month |
+| `server/logic/` | Merchants, transfers, flow, balances, recurring payments, debts, forecast, trends, goals, what changed this month |
 | `server/demo.ts`, `demo-files.ts` | Made-up data and made-up sample files |
 | `desktop/launcher.swift`, `scripts/package-mac.ts` | The Mac app: the program around the server, and the script that puts it together |
 | `web/src/` | The pages, in React. Charts are drawn here as SVG |
 | `web/src/ui.tsx`, `list.tsx` | Page parts: heads, tabs, cards, dialogs, filters; and the loading of long lists |
+| `web/src/money.ts`, `prefs.ts` | How pages write amounts, which hides them when asked; the theme and that choice |
+| `web/src/marks.tsx` | The icon and hue of each category, account and known brand |
+| `web/src/palette.tsx` | Search with ⌘K |
 | `web/src/controls.tsx` | Every button, box, toggle and fold. Pages use these, not raw `<input>`, `<select>` or `<button>` |
 | `tests/` | `node --test`. `server.ts` starts a real server in a temporary folder |
 | `docs/decisions.md` | Why things are the way they are. Add a line when you change one |
@@ -78,6 +81,8 @@ not repeat them.
 - Lists load while they are read: `useRows` for pages from the server, `useShown` for rows that are
   already loaded, then `ListEnd` after the list and `Count` above it. Only lists that stay short by
   nature (categories, months, accounts, debts) go without.
+- Pages take `formatIDR` and `formatShort` from `web/src/money.ts`, never from `shared/`, or hidden amounts show.
+- The CSS of a page stays loaded after leaving it, so its class names need a prefix of their own.
 - Use what Node and the browser offer before adding a dependency. The app should stay under 150 MB
   of memory when idle.
 - After changing the rules in `server/logic/merchants.ts`, raise `RULES_VERSION`.

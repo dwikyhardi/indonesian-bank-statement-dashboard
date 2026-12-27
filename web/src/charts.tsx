@@ -1,17 +1,17 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 
-/** Width of an element, kept up to date. */
-export function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
-  const ref = useRef<T>(null);
+/** Width of an element, kept up to date. The element may appear later. */
+export function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
+  const [el, ref] = useState<T | null>(null);
   const [width, set] = useState(0);
   useLayoutEffect(() => {
-    const el = ref.current!;
+    if (!el) return;
     const read = () => set(Math.floor(el.clientWidth));
     read();
     const o = new ResizeObserver(read);
     o.observe(el);
     return () => o.disconnect();
-  }, []);
+  }, [el]);
   return [ref, width];
 }
 

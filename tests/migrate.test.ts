@@ -68,6 +68,23 @@ test('an old database is brought up to date with every row, setting and total un
   fs.rmSync(dir, { recursive: true });
 });
 
+test('a database at version 2 gets goals and keeps every row', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'money-migrate-'));
+  const file = path.join(dir, 'real.db');
+  version1(file);
+  const old = new DatabaseSync(file);
+  old.exec(STEPS[1]!);
+  old.exec("PRAGMA user_version = 2; INSERT INTO parts (transaction_id, amount, category_id) SELECT id, amount, 'food' FROM transactions WHERE id = 5");
+  const rows = () => ({ ...snapshot(old), parts: all(old, 'SELECT * FROM parts'), entries: all(old, 'SELECT * FROM entries ORDER BY id') });
+  const before = rows();
+  old.close();
+  const db = openDb(file);
+  assert.deepEqual({ ...snapshot(db), parts: all(db, 'SELECT * FROM parts'), entries: all(db, 'SELECT * FROM entries ORDER BY id') }, before);
+  assert.deepEqual(all(db, 'SELECT * FROM goals'), []);
+  db.close();
+  fs.rmSync(dir, { recursive: true });
+});
+
 test('an update that fails half way leaves the old database as it was', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'money-migrate-'));
   const file = path.join(dir, 'real.db');
