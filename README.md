@@ -6,6 +6,17 @@ budgets, what changed this month, subscriptions, debts, a forecast and net worth
 
 It makes no outside requests, has no analytics and uses no AI service.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
+  <img src="docs/screenshots/overview-light.png" alt="The Overview: what is left over, what changed this month, and a flow chart from salary through accounts to categories and merchants">
+</picture>
+
+| Trends per category | Cash over the next 90 days |
+| --- | --- |
+| ![Each spending category with a bar for every month and whether it is rising, falling or steady](docs/screenshots/trends.png) | ![A line chart of the expected balance, with the lowest point and the usual day-to-day spending](docs/screenshots/forecast.png) |
+
+The screenshots show the built-in demo. Every name and amount in them is made up.
+
 ## The Mac app
 
 `npm run app` makes `release/arm64/Money.app` for a Mac with an Apple processor, and a zip of it to pass
