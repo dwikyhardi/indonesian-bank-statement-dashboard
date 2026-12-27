@@ -74,3 +74,16 @@ export interface CategoryTrend {
   trend: Trend | null;
 }
 export interface Trends { months: TrendMonth[]; full: number; categories: CategoryTrend[] }
+
+/** The latest full month against the months before it; see `server/logic/month.ts`. `usual` is their average. */
+export interface MonthChange { id: string; name: string; value: number; usual: number; change: number; /** Above its budget by this much, or 0. */ over: number }
+export interface MonthReview {
+  month: ISODate;
+  /** How many months `usual` is taken from: 1 to 3. */
+  before: number;
+  spent: number; usual: number;
+  changes: MonthChange[];
+  prices: { name: string; change: number; cadence: Recurring['cadence'] }[];
+  /** Accounts whose statements stop before this month ends. What cost less is then not listed. */
+  missing: { name: string; until: ISODate }[];
+}

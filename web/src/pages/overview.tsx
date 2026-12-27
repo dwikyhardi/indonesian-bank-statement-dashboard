@@ -4,6 +4,7 @@ import { formatDate, formatMonth, monthEnd } from '../../../shared/dates.ts';
 import { formatIDR, formatShort } from '../../../shared/money.ts';
 import { useApp, useDb, Welcome } from '../app.tsx';
 import { column, Tip, ticks, useWidth } from '../charts.tsx';
+import { WhatChanged } from './month.tsx';
 import { Count, ListEnd, useRows } from '../list.tsx';
 import { Sankey, SankeyTable, shareOf, type Pick } from '../sankey.tsx';
 import { TxList } from '../tx.tsx';
@@ -42,6 +43,7 @@ function Filled() {
           <div className="overview">
             <Summary t={f.totals} />
             <Review t={f.totals} />
+            <WhatChanged />
             <Card className="flow-card" title="Money flow" sub="Select a name or a band to see its transactions." aside={
               <div className="row flow-controls">
                 <Select aria-label="Categories shown" value={String(categories)} onChange={(n) => setCategories(Number(n))} options={[5, 7, 11, 25].map((n) => [String(n), n === 25 ? 'All categories' : `${n} categories`] as const)} />

@@ -76,7 +76,7 @@ test('demo and own data never mix, and demo mode refuses files', async () => {
 test('every page can be read in demo mode', async () => {
   const { first, last } = await ok('demo/state');
   const period = `from=${first}&to=${last}`;
-  for (const r of ['months', 'transactions', 'needs', 'transfers', 'recurring', 'debts', 'forecast', 'networth', 'imports', `flow?${period}`, `spending?${period}`]) await ok(`demo/${r}`);
+  for (const r of ['months', 'transactions', 'needs', 'transfers', 'recurring', 'debts', 'forecast', 'networth', 'month', 'imports', `flow?${period}`, `spending?${period}`]) await ok(`demo/${r}`);
   assert.equal((await call(`/api/demo/flow?from=${last}&to=2026-02-30`)).status, 400);
   assert.equal((await call('/api/demo/nothing')).status, 404);
   assert.equal((await call('/api/other/state')).status, 404);

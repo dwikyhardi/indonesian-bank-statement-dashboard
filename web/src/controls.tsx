@@ -4,7 +4,7 @@ import { useId, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type CSSPr
 
 const ICONS = {
   flow: 'M3 6c9 0 9 5 18 5M3 13c9 0 9 5 18 5', list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01', bars: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
-  repeat: 'M4 11a7 7 0 0 1 12-4l3 3M19 4v6h-6M20 13a7 7 0 0 1-12 4l-3-3M5 20v-6h6', down: 'M3 6l7 7 4-4 7 8M21 11v6h-6', line: 'M3 17l5-6 4 3 8-9M3 21h18',
+  repeat: 'M4 11a7 7 0 0 1 12-4l3 3M19 4v6h-6M20 13a7 7 0 0 1-12 4l-3-3M5 20v-6h6', down: 'M3 6l7 7 4-4 7 8M21 11v6h-6', up: 'M3 18l7-7 4 4 7-8M21 13V7h-6', line: 'M3 17l5-6 4 3 8-9M3 21h18',
   stack: 'M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5', import: 'M12 3v12M7 10l5 5 5-5M4 20h16', gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4', out: 'M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9',
   more: 'M5 12h.01M12 12h.01M19 12h.01', close: 'M6 6l12 12M18 6L6 18', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', open: 'M5 9l7 7 7-7', check: 'M5 13l4 4L19 7', warn: 'M12 4l9 16H3L12 4zM12 10v4M12 17h.01',
   info: 'M12 11v6M12 7.5h.01M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', swap: 'M4 8h14l-3-3M20 16H6l3 3', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3', plus: 'M12 5v14M5 12h14', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
