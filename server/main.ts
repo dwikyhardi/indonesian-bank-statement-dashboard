@@ -20,10 +20,12 @@ server.listen(port, '127.0.0.1', () => {
   if (!hasPassword()) console.log('First run: open the address above on this computer to choose a password, or run "npm run password".');
 });
 
-for (const signal of ['SIGINT', 'SIGTERM'] as const)
-  process.once(signal, () => {
-    server.close();
-    server.closeAllConnections();
-    closeAll();
-    process.exit(0);
-  });
+function stop() {
+  server.close();
+  server.closeAllConnections();
+  closeAll();
+  process.exit(0);
+}
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, stop);
+// The Mac app holds this pipe open. When it goes away, also by a crash, the server must not stay behind on the port.
+if (process.env.MONEY_LIFELINE) process.stdin.once('end', stop).resume();

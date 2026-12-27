@@ -26,6 +26,7 @@ auth.json
 # Build and tools
 node_modules/
 dist/
+/release/
 *.log
 .DS_Store
 .idea/

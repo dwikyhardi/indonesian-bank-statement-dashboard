@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -186,5 +187,28 @@ test('the program listens on loopback only and creates an owner-only data folder
   child.removeAllListeners('exit');
   const ended = new Promise((ok) => child.once('exit', ok));
   child.kill('SIGTERM');
+  assert.equal(await ended, 0);
+});
+
+test('with the Mac app around it: a password comes in over a pipe, and the server ends when the app is gone', async (t) => {
+  const env = { PATH: process.env.PATH, MONEY_DATA_DIR: path.join(dir, 'mac-data'), PORT: String(await freePort()), MONEY_LIFELINE: '1' };
+  const start = (script: string, ...args: string[]) => {
+    const child = spawn(process.execPath, [path.resolve(import.meta.dirname, '../server', script), ...args], { env, stdio: ['pipe', 'pipe', 'ignore'] });
+    t.after(() => void child.kill('SIGKILL'));
+    return { child, ended: new Promise<number | null>((ok) => child.once('exit', ok)) };
+  };
+  const give = (password: string) => {
+    const { child, ended } = start('password-cli.ts', '--stdin');
+    child.stdin.end(password);
+    return ended;
+  };
+  assert.equal(await give('pendek'), 1);
+  assert.equal(fs.existsSync(path.join(env.MONEY_DATA_DIR, 'auth.json')), false);
+  assert.equal(await give(PASSWORD), 0);
+  const { child, ended } = start('main.ts');
+  await once(child.stdout, 'data');
+  const signIn = await fetch(`http://127.0.0.1:${env.PORT}/api/login`, { method: 'POST', headers: { origin: `http://127.0.0.1:${env.PORT}`, 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) });
+  assert.equal(signIn.status, 200);
+  child.stdin.end();
   assert.equal(await ended, 0);
 });

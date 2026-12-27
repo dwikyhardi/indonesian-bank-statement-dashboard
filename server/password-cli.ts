@@ -1,4 +1,5 @@
 // Sets or replaces the sign-in password from a terminal on the machine that runs the app.
+import { text as readAll } from 'node:stream/consumers';
 import { hasPassword, MIN_PASSWORD, setPassword } from './auth.ts';
 import { ensureDataDir } from './paths.ts';
 
@@ -31,14 +32,20 @@ function ask(prompt: string): Promise<string> {
   });
 }
 
-if (!process.stdin.isTTY) {
-  console.error('Run this in a terminal, so the password can be typed without showing it.');
-  process.exit(1);
-}
-const first = await ask(`${hasPassword() ? 'New' : 'Choose a'} password (at least ${MIN_PASSWORD} characters): `);
-if (first !== (await ask('Type it again: '))) {
-  console.error('The two did not match. Nothing was changed.');
-  process.exit(1);
+let first: string;
+if (process.argv.includes('--stdin')) {
+  // The Mac app asks for the password in its own window, twice, and passes it on here.
+  first = await readAll(process.stdin);
+} else {
+  if (!process.stdin.isTTY) {
+    console.error('Run this in a terminal, so the password can be typed without showing it.');
+    process.exit(1);
+  }
+  first = await ask(`${hasPassword() ? 'New' : 'Choose a'} password (at least ${MIN_PASSWORD} characters): `);
+  if (first !== (await ask('Type it again: '))) {
+    console.error('The two did not match. Nothing was changed.');
+    process.exit(1);
+  }
 }
 try {
   await setPassword(first, true);
