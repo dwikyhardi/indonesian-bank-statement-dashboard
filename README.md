@@ -200,3 +200,7 @@ requests, amounts in whole sen, and every import still proves itself with its ba
 
 More: [why it works this way](docs/decisions.md) and [running it on a small server](docs/deploy.md),
 which has not been done.
+
+## Licence
+
+[MIT](LICENSE).

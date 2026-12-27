@@ -10,6 +10,8 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
 - **No ads.** An ad network needs its own code and requests on the page that shows bank data, which breaks the
   rule of no outside requests.
 - **No hosted version.** It would make one person the keeper of other people's bank statements.
+- **The code is public under the MIT licence.** Others may use and change it. It stays one person's tool, so
+  this promises no support.
 - **The Mac app is a small launcher around the same server, and the pages open in the browser.** Uploads,
   downloads and password managers work there as they are. The launcher brings its own Node.js, the official
   build, because Homebrew's needs Homebrew. The server stops when the launcher is gone, so a crash leaves
