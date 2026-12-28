@@ -18,7 +18,7 @@ export function monthReview(db: Db, accounts: number[]): MonthReview | null {
   const { months, categories } = trends(db, accounts);
   // How far the statements of each account go. Many end with their last transaction, so a few days less than the month is not a gap.
   const covered = all<{ id: number; name: string; until: string }>(db,
-    `SELECT a.id, a.name, MAX(MAX(COALESCE(i.period_end, '')), (SELECT MAX(date) FROM transactions WHERE account_id = a.id)) AS until
+    `SELECT a.id, a.name, MAX(MAX(COALESCE(i.period_end, '')), COALESCE((SELECT MAX(date) FROM transactions WHERE account_id = a.id AND entered = 0), '')) AS until
      FROM accounts a JOIN imports i ON i.account_id = a.id WHERE EXISTS (SELECT 1 FROM transactions WHERE account_id = a.id) GROUP BY a.id ORDER BY a.name`)
     .filter((a) => !accounts.length || accounts.includes(a.id));
   const reaches = (until: string, month: string) => until >= addDays(monthEnd(month), -SLACK_DAYS);

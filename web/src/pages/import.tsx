@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { reconcile } from '../../../server/import/statement.ts';
-import type { Mapping, Reconciliation, SkippedLine } from '../../../server/import/types.ts';
+import type { Mapping, Reconciliation, SkippedLine, TypedChoice, TypedEntry } from '../../../server/import/types.ts';
 import { addDays, addMonths, diffDays, formatDate, formatMonth, isISO, monthEnd, monthStart, todayJakarta } from '../../../shared/dates.ts';
 import { asPrinted, formatIDR } from '../money.ts';
 import { parseInput } from '../../../shared/money.ts';
@@ -26,7 +26,7 @@ interface PreviewRow {
   status: 'new' | 'known' | 'possible'; match: { id: number; description: string } | null; unsure?: boolean;
 }
 interface Preview {
-  periodStart: string | null; periodEnd: string | null; rows: PreviewRow[]; skipped: SkippedLine[]; reconciliation: Reconciliation;
+  periodStart: string | null; periodEnd: string | null; rows: PreviewRow[]; typed: TypedEntry[]; skipped: SkippedLine[]; reconciliation: Reconciliation;
   grid: string[][] | null; gridRows: number; page: PageView | null; scan: { ready: boolean; reason: string | null } | null;
 }
 interface Saved { importId: number; added: number; known: number; leftOut: number; status: string; name: string; scanned: boolean }
@@ -240,7 +240,7 @@ function History({ data }: { data: Imports }) {
       </Card>
       {undo && (
         <Dialog title="Undo this import?" sub={`${undo.account}, ${period(undo.period_start, undo.period_end)}`} onClose={() => setUndo(null)}>
-          <p>Transactions that only this statement brought in are removed, with the categories and notes you gave them. Transactions that another statement also holds stay. You can import the file again later.</p>
+          <p>Transactions that only this statement brought in are removed, with the categories and notes you gave them. So are entries you typed that it took the place of. Transactions that another statement also holds stay. You can import the file again later.</p>
           <div className="row end"><Button onClick={() => setUndo(null)}>Keep it</Button><Button kind="danger" busy={busy} onClick={() => act(send<{ removed: number }>('imports/undo', { id: undo.id }).then((r) => toast(`Import undone. ${many(r.removed, 'transaction')} removed.`)), () => setUndo(null))}>Undo import</Button></div>
         </Dialog>
       )}
@@ -394,7 +394,7 @@ function Session({ source, at, total, layouts, onNext, onStop }: { source: Sourc
 
 // ---- checking and saving -----------------------------------------------------------------------
 
-type View = 'rows' | 'possible' | 'skipped' | 'columns';
+type View = 'rows' | 'possible' | 'typed' | 'skipped' | 'columns';
 interface EditRow { key: number; date: string; description: string; out: boolean; amount: string; balance: string }
 let nextKey = 1_000_000; // rows that came from the file use their position
 const plain = (sen: number) => formatIDR(sen, { symbol: false });
@@ -403,6 +403,15 @@ const finished = (r: EditRow) => isISO(r.date) && !!r.description.trim() && !!pa
 const toRow = (r: EditRow) => ({ date: r.date, description: r.description.trim(), amount: Math.abs(parseInput(r.amount)!) * (r.out ? -1 : 1), balance: r.balance.trim() ? parseInput(r.balance) : null });
 /** Names a row by what it says and what it resembles, so a decision never slides to another row. */
 const about = (r: PreviewRow) => [r.match?.id, r.date, r.amount, r.description].join('|');
+/** The same, but different for equal rows: a typed entry gives its place to one of them. */
+function eachRow(rows: PreviewRow[]): Map<string, PreviewRow> {
+  const seen = new Map<string, number>();
+  return new Map(rows.map((r) => {
+    const n = seen.get(about(r)) ?? 0;
+    seen.set(about(r), n + 1);
+    return [`${n}|${about(r)}`, r];
+  }));
+}
 
 function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file: Opened; name: string; more: boolean; layout: string; leave: ReactNode; onSaved: (s: Saved) => void; onExpired: (e: ApiError) => void }) {
   const { path, send, state } = useApp();
@@ -414,6 +423,7 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
   const [edited, setEdited] = useState<EditRow[] | null>(null);
   const [used, setUsed] = useState<number[]>([]);
   const [choices, setChoices] = useState<Record<string, 'add' | 'skip'>>({});
+  const [answers, setAnswers] = useState<Record<number, string>>({}); // typed entry → a name from `eachRow`, "delete" or "wait"
   const [saveAs, setSaveAs] = useState(layout);
   const [accept, setAccept] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -448,7 +458,8 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
           setGot({ key, data });
           setError(null);
           // A view whose list is gone gives way to the rows, and does not come back by itself.
-          setView((v) => ((v === 'possible' && !data.rows.some((r) => r.status === 'possible')) || (v === 'skipped' && !data.skipped.length) ? 'rows' : v));
+          setView((v) => (v === 'possible' && !data.rows.some((r) => r.status === 'possible') ? (data.typed.some((e) => e.row === null) ? 'typed' : 'rows')
+            : (v === 'typed' && !data.typed.length) || (v === 'skipped' && !data.skipped.length) ? 'rows' : v));
         },
         (e: ApiError) => mine === turn.current && (e.status === 410 ? onExpired(e) : setError(e.message)),
       );
@@ -481,13 +492,30 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
   const possible = rows.filter((r) => r.status === 'possible');
   const unsure = rows.filter((r) => r.unsure);
   const undecided = possible.filter((r) => !choices[about(r)]).length;
-  const adds = (r: PreviewRow) => (choices[about(r)] ?? (r.status === 'new' ? 'add' : 'skip')) === 'add';
+  const entries = usable ? data.typed : [];
+  const named = eachRow(rows);
+  const nameAt = new Map([...named].map(([name, r]) => [r.i, name]));
+  // What the user chose goes first, then the clear matches. A row takes the place of one entry only.
+  const answer = new Map<number, string>(), takenBy = new Map<string, TypedEntry>();
+  const chosen = (e: TypedEntry) => { const a = answers[e.id]; return a !== undefined && (named.get(a)?.status === 'new' || a === 'delete' || (a === 'wait' && e.canWait)) ? a : undefined; };
+  for (const [list, pick] of [[entries.filter((e) => chosen(e)), chosen], [entries.filter((e) => !chosen(e)), (e: TypedEntry) => (e.row === null ? undefined : nameAt.get(e.row))]] as const) {
+    for (const e of list) {
+      const a = pick(e);
+      if (!a || takenBy.has(a)) continue;
+      answer.set(e.id, a);
+      if (named.has(a)) takenBy.set(a, e);
+    }
+  }
+  const unanswered = entries.length - answer.size;
+  const entryOf = (r: PreviewRow) => takenBy.get(nameAt.get(r.i)!);
+  const adds = (r: PreviewRow) => !entryOf(r) && (choices[about(r)] ?? (r.status === 'new' ? 'add' : 'skip')) === 'add';
   const added = rows.filter(adds).length;
   const decide = (list: PreviewRow[], c: 'add' | 'skip') => setChoices((x) => ({ ...x, ...Object.fromEntries(list.map((r) => [about(r), c])) }));
   const open = (v: View) => (setView(v), setJump('views'));
   const showRow = (i: number) => (setView('rows'), shown.reach(i), setJump(`row-${i}`));
   const views: [View, string, number?][] = [['rows', 'Transactions', usable ? list.length : undefined]];
   if (possible.length) views.push(['possible', 'Possible duplicates', possible.length]);
+  if (entries.length) views.push(['typed', 'Entries you typed', entries.length]);
   if (usable && data.skipped.length) views.push(['skipped', 'Not read as transactions', data.skipped.length]);
   if (!file.format) views.push(['columns', 'Columns']);
 
@@ -503,6 +531,7 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
     : !rows.length ? 'No transactions were found, so there is nothing to save.'
     : scan && !scan.ready ? (first >= 0 ? <>Correct the rows first. The balance breaks at row {first + 1}. {rowLink(first)}</> : scan.reason)
     : undecided ? <>Decide about {many(undecided, 'possible duplicate')}. {view !== 'possible' && <Button kind="text" onClick={() => open('possible')}>Show {undecided === 1 ? 'it' : 'them'}</Button>}</>
+    : unanswered ? <>Decide about {many(unanswered, 'entry', 'entries')} you typed. {view !== 'typed' && <Button kind="text" onClick={() => open('typed')}>Show {unanswered === 1 ? 'it' : 'them'}</Button>}</>
     : !scan && rec.status !== 'ok' && !accept ? 'Look at the balance check first.'
     : null;
 
@@ -512,6 +541,7 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
       const out = await send<Omit<Saved, 'name' | 'scanned'>>('import/commit', {
         ...body, newAccount: account === 'new' ? fresh : undefined, saveAs: file.format ? undefined : saveAs,
         choices: Object.fromEntries(rows.flatMap((r) => (r.match && choices[about(r)] ? [[r.i, choices[about(r)]]] : []))),
+        typed: Object.fromEntries([...answer].map(([id, a]) => [id, named.get(a)?.i ?? (a as TypedChoice)])),
       });
       onSaved({ ...out, name, scanned: file.scanned });
     } catch (e) {
@@ -561,6 +591,7 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
           <MapFile file={file} data={data} mapping={mapping} onChange={setMapping} onPage={setPage} locked={!!edited} onUnlock={() => (setEdited(null), setUsed([]))}
             lastDay={typed.lastDay} onLastDay={(lastDay) => setTyped({ ...typed, lastDay })} saveAs={saveAs} onSaveAs={setSaveAs} />
         ) : view === 'possible' ? <Possible list={possible} choices={choices} onDecide={decide} />
+          : view === 'typed' ? <Typed list={entries} rows={named} answer={answer} takenBy={takenBy} onAnswer={(e, a) => setAnswers({ ...answers, [e.id]: a })} />
           : view === 'skipped' ? (
             <Skipped list={data.skipped} used={used} onUse={file.scanned ? (line, n) => {
               const down = list.length > 1 && list[0]!.date > list.at(-1)!.date;
@@ -583,9 +614,9 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
                 <thead><tr><th>Date</th><th>Description</th><th className="num">Amount</th><th className="num">Balance</th><th>Status</th></tr></thead>
                 <tbody>
                   {rows.slice(0, shown.rows.length).map((r, i) => (
-                    <tr key={i} id={`row-${i}`} tabIndex={-1} className={[i === first ? 'broken' : '', adds(r) ? '' : 'left'].join(' ')}>
+                    <tr key={i} id={`row-${i}`} tabIndex={-1} className={[i === first ? 'broken' : '', adds(r) || entryOf(r) ? '' : 'left'].join(' ')}>
                       <td>{formatDate(r.date)}</td><td>{r.description}</td><td className="num"><Money value={r.amount} sign /></td><td className="num muted">{r.balance === null ? '' : formatIDR(r.balance)}</td>
-                      <td><RowStatus row={r} choice={choices[about(r)]} onChoose={(c) => decide([r], c)} />{i === first && <span className="tag bad">Balance breaks here</span>}</td>
+                      <td><RowStatus row={r} entry={entryOf(r)} choice={choices[about(r)]} onChoose={(c) => decide([r], c)} />{i === first && <span className="tag bad">Balance breaks here</span>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -595,7 +626,7 @@ function Review({ file, name, more, layout, leave, onSaved, onExpired }: { file:
           )}
       </Card>
       <div className="save-bar">
-        <div role="status">{usable && rows.length > 0 && <b>{added} to add{rows.length - added > 0 && `, ${rows.length - added} not added`}</b>}<small>{why ?? (added ? 'Nothing is saved until you confirm.' : 'Nothing new. Saving only records that this statement was read.')}</small></div>
+        <div role="status">{usable && rows.length > 0 && <b>{added} to add{takenBy.size > 0 && `, ${takenBy.size} in place of your ${takenBy.size === 1 ? 'entry' : 'entries'}`}{rows.length - added - takenBy.size > 0 && `, ${rows.length - added - takenBy.size} not added`}</b>}<small>{why ?? (added || entries.length ? 'Nothing is saved until you confirm.' : 'Nothing new. Saving only records that this statement was read.')}</small></div>
         {leave}
         <Button kind="primary" icon="check" busy={busy} disabled={!!why} onClick={() => void save()}>{more ? 'Save, next file' : added ? `Save ${many(added, 'transaction')}` : 'Save statement'}</Button>
       </div>
@@ -626,7 +657,42 @@ function Possible({ list, choices, onDecide }: { list: PreviewRow[]; choices: Re
   );
 }
 
-function RowStatus({ row, choice, onChoose }: { row: PreviewRow; choice?: 'add' | 'skip'; onChoose: (c: 'add' | 'skip') => void }) {
+/** The rows nearest in time first: a mistyped amount is found by its day. */
+const NEAREST = 50;
+function Typed({ list, rows, answer, takenBy, onAnswer }: { list: TypedEntry[]; rows: Map<string, PreviewRow>; answer: Map<number, string>; takenBy: Map<string, TypedEntry>; onAnswer: (e: TypedEntry, a: string) => void }) {
+  const { rows: shown, end } = useShown(list);
+  const apart = (e: TypedEntry, r: PreviewRow) => Math.abs(diffDays(r.date, e.date));
+  return (
+    <>
+      <p className="muted">You typed these before the statement came. The row you choose takes the place of your entry and keeps its category and note. Clear matches are filled in.</p>
+      <Count shown={shown.length} total={list.length} one="entry you typed" many="entries you typed" />
+      <div>
+        <ul className="dups import-typed">
+          {shown.map((e) => {
+            const now = answer.get(e.id) ?? '';
+            const near = [...rows].filter(([name, r]) => name === now || (r.status === 'new' && !takenBy.has(name)))
+              .sort(([, a], [, b]) => apart(e, a) - apart(e, b) || Math.abs(a.amount - e.amount) - Math.abs(b.amount - e.amount)).slice(0, NEAREST);
+            if (rows.has(now) && !near.some(([name]) => name === now)) near.push([now, rows.get(now)!]);
+            const row = rows.get(now);
+            return (
+              <li key={e.id}>
+                <div><b>{e.description}</b><small>{formatDate(e.date)}{!now && ' · no clear match on this statement'}{row && row.amount !== e.amount && ` · becomes ${formatIDR(row.amount, { sign: true })}${e.split ? ', and its split is removed' : ''}`}</small></div>
+                <Money value={e.amount} sign />
+                <Select aria-label={`What ${e.description} is on the statement`} aria-invalid={!now} value={now} onChange={(a) => onAnswer(e, a)}
+                  options={[...(now ? [] : [['', 'Choose…'] as const]), ...near.map(([name, r]) => [name, `${formatDate(r.date)} · ${formatIDR(r.amount, { sign: true })} · ${r.description.slice(0, 60)}`] as const),
+                    ...(e.canWait ? [['wait', 'Not here yet. Keep my entry'] as const] : []), ['delete', 'Not on this statement. Delete my entry'] as const]} />
+              </li>
+            );
+          })}
+        </ul>
+        <ListEnd {...end} />
+      </div>
+    </>
+  );
+}
+
+function RowStatus({ row, entry, choice, onChoose }: { row: PreviewRow; entry?: TypedEntry; choice?: 'add' | 'skip'; onChoose: (c: 'add' | 'skip') => void }) {
+  if (entry) return <span className="tag good">In place of “{entry.description}”</span>;
   if (row.status === 'new') return <span className="import-new">New</span>;
   if (row.status === 'possible') return <span className="tag warn">{choice === 'add' ? 'Will be added' : choice === 'skip' ? 'Will be skipped' : 'Possible duplicate'}</span>;
   return choice === 'add' ? <><span className="tag warn">Will be added again</span><Button kind="link" small onClick={() => onChoose('skip')}>Undo</Button></> : <><span className="tag">Already stored</span><Button kind="link" small onClick={() => onChoose('add')}>Add anyway</Button></>;

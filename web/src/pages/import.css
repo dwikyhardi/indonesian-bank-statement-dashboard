@@ -128,6 +128,7 @@
   .dups li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 20px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
   .dups li > div { display: grid; }
   .dups li b { font-weight: 550; overflow-wrap: anywhere; }
+  .import-typed .control { grid-column: 1 / -1; }
   .rows td { overflow-wrap: anywhere; }
   .rows td:first-child, .rows .num { white-space: nowrap; }
   .rows tr.left { color: var(--ink-2); }

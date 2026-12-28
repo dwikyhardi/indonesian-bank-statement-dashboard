@@ -1,15 +1,15 @@
 // Cash and other entries typed by hand.
 import { useState, type FormEvent } from 'react';
-import type { LedgerRow } from '../../shared/api.ts';
-import { formatDate } from '../../shared/dates.ts';
+import type { Account, LedgerRow } from '../../shared/api.ts';
+import { addDays, formatDate } from '../../shared/dates.ts';
 import { formatIDR } from './money.ts';
 import { parseInput } from '../../shared/money.ts';
 import { useApp, useDb } from './app.tsx';
-import { Button, CategorySelect, Check, Dialog, Field, Fold, Input, MoneyInput, Notice, Segmented, Select } from './ui.tsx';
+import { Button, CategorySelect, Check, Dialog, Field, Fold, Input, MoneyInput, Notice, Segmented, Select, Stat } from './ui.tsx';
 import './entry.css';
 
-/** Where ATM withdrawals go, and the accounts without statements, which are the only ones that take entries. */
-interface Cash { account: number | null; since: string | null; start: number | null; accounts: number[] }
+/** Where ATM withdrawals go, and how far the statements of each account go: entries are for the days after. */
+interface Cash { account: number | null; since: string | null; start: number | null; accounts: { id: number; covered: string | null }[] }
 /** The form alone, for the Add menu at the top of every page. */
 export function NewEntry({ onClose }: { onClose: () => void }) {
   const { data, error } = useDb<Cash>('cash');
@@ -18,18 +18,19 @@ export function NewEntry({ onClose }: { onClose: () => void }) {
 }
 const plain = (sen: number) => formatIDR(sen, { symbol: false });
 
-/** The buttons in the heading of Transactions that add an entry and count the cash. */
+/** The buttons in the heading of Transactions that add an entry and check a balance. */
 export function AddEntry() {
   const { data } = useDb<Cash>('cash');
-  const [open, setOpen] = useState<'entry' | 'count' | null>(null);
+  const [open, setOpen] = useState<'entry' | 'check' | null>(null);
+  const { state } = useApp();
   if (!data) return null;
   const close = () => setOpen(null);
   return (
     <>
-      {data.account !== null && <Button onClick={() => setOpen('count')}>Count my cash</Button>}
+      {state.accounts.some(checked) && <Button onClick={() => setOpen('check')}>Check balance</Button>}
       <Button icon="plus" onClick={() => setOpen('entry')}>Add entry</Button>
       {open === 'entry' && <EntryForm cash={data} onClose={close} />}
-      {open === 'count' && <CountCash cash={data} onClose={close} />}
+      {open === 'check' && <CheckBalance cash={data} onClose={close} />}
     </>
   );
 }
@@ -64,11 +65,10 @@ export function EntryActions({ row, onClose }: { row: LedgerRow; onClose: () => 
 }
 
 /** Adds an entry, or changes `row`. While no account takes the withdrawals, it can make a cash account that does. */
-function EntryForm({ cash, row, onClose, onSaved = onClose }: { cash: Cash; row?: LedgerRow; onClose: () => void; onSaved?: () => void }) {
+function EntryForm({ cash, row, first, onClose, onSaved = onClose }: { cash: Cash; row?: LedgerRow; first?: { account: string; way: 'out' | 'in' }; onClose: () => void; onSaved?: () => void }) {
   const { state, send, toast } = useApp();
-  const open = state.accounts.filter((a) => cash.accounts.includes(a.id));
-  const [account, setAccount] = useState(String(row?.account_id ?? cash.account ?? open.find((a) => a.type === 'cash')?.id ?? 'new'));
-  const [way, setWay] = useState<'out' | 'in'>(row && row.amount > 0 ? 'in' : 'out');
+  const [account, setAccount] = useState(first?.account ?? String(row?.account_id ?? cash.account ?? state.accounts.find((a) => a.type === 'cash' && !a.statements)?.id ?? 'new'));
+  const [way, setWay] = useState<'out' | 'in'>(first?.way ?? (row && row.amount > 0 ? 'in' : 'out'));
   const [amount, setAmount] = useState(row ? plain(Math.abs(row.amount)) : '');
   const [on, setOn] = useState(row?.date ?? state.today);
   const [name, setName] = useState(row?.description ?? '');
@@ -81,7 +81,8 @@ function EntryForm({ cash, row, onClose, onSaved = onClose }: { cash: Cash; row?
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const isNew = account === 'new';
-  const offer = !row && cash.account === null && (isNew || open.find((a) => String(a.id) === account)?.type === 'cash');
+  const covered = cash.accounts.find((a) => String(a.id) === account)?.covered ?? null;
+  const offer = !row && cash.account === null && (isNew || (!covered && state.accounts.find((a) => String(a.id) === account)?.type === 'cash'));
   const moving = offer && (moves ?? isNew);
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -103,7 +104,7 @@ function EntryForm({ cash, row, onClose, onSaved = onClose }: { cash: Cash; row?
     }
   };
   return (
-    <Dialog title={row ? 'Change entry' : 'Add entry'} sub="For money no statement shows, such as cash." onClose={onClose}>
+    <Dialog title={row ? 'Change entry' : 'Add entry'} sub="For cash, and for payments no statement shows yet." onClose={onClose}>
       <form className="form" onSubmit={save}>
         <div className="entry-top">
           <Segmented label="Money out or in" value={way} onChange={setWay} options={[['out', 'Spending'], ['in', 'Income']]} />
@@ -112,10 +113,10 @@ function EntryForm({ cash, row, onClose, onSaved = onClose }: { cash: Cash; row?
         <Field label="Name"><Input value={name} maxLength={200} placeholder="Nasi goreng" onChange={(e) => setName(e.target.value)} required /></Field>
         <div className="form-row">
           <Field wide label="Category"><CategorySelect value={category} onChange={setCategory} /></Field>
-          <Field label="Date"><Input type="date" value={on} onChange={(e) => setOn(e.target.value)} required /></Field>
+          <Field label="Date"><Input type="date" value={on} min={covered && !(row && String(row.account_id) === account && row.date <= covered) ? addDays(covered, 1) : undefined} onChange={(e) => setOn(e.target.value)} required /></Field>
         </div>
-        <Field label="Account">
-          <Select value={account} onChange={(v) => (setAccount(v), setProblem(''))} options={[...open.map((a) => [String(a.id), a.name] as const), ...(row || cash.account !== null ? [] : [['new', 'New cash account'] as const])]} />
+        <Field label="Account" hint={covered ? `Its statements go up to ${formatDate(covered)}. The next one takes the place of this entry and keeps its category and note.` : undefined}>
+          <Select value={account} onChange={(v) => (setAccount(v), setProblem(''))} options={[...state.accounts.map((a) => [String(a.id), a.name] as const), ...(row || cash.account !== null ? [] : [['new', 'New cash account'] as const])]} />
         </Field>
         {isNew && <Field label="Name of the cash account"><Input value={cashName} maxLength={60} onChange={(e) => setCashName(e.target.value)} required /></Field>}
         {offer && <Check checked={moving} onChange={(e) => setMoves(e.target.checked)}>My ATM withdrawals go here</Check>}
@@ -136,67 +137,106 @@ function EntryForm({ cash, row, onClose, onSaved = onClose }: { cash: Cash; row?
   );
 }
 
-/** The difference between the cash counted and the cash expected goes in as one entry. The settings are folded below. */
-function CountCash({ cash, onClose }: { cash: Cash; onClose: () => void }) {
+/** Accounts where money moves in payments. The others get a new balance under Net worth. */
+const checked = (a: Account) => ['bank', 'savings', 'ewallet', 'cash', 'credit'].includes(a.type) && a.balance !== null;
+interface Compared { expected: number; difference: number; /** Entries in the expected balance that no statement shows yet. */ typed: number; canAdd: boolean }
+
+/** The balance the user sees, next to the one this app expects. The settings of the cash account are folded below. */
+function CheckBalance({ cash, onClose }: { cash: Cash; onClose: () => void }) {
   const { state, send, toast } = useApp();
-  const account = state.accounts.find((a) => a.id === cash.account);
+  const [account, setAccount] = useState(String(state.accounts.find((a) => a.id === cash.account && checked(a))?.id ?? state.accounts.find(checked)!.id));
   const [on, setOn] = useState(state.today);
-  const [amount, setAmount] = useState('');
-  const [since, setSince] = useState(cash.since ?? state.today);
-  const [start, setStart] = useState(cash.start === null ? '' : plain(cash.start));
-  const [problem, setProblem] = useState<{ count?: string; setup?: string }>({});
+  const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const act = async (work: () => Promise<string>) => {
+  const [adding, setAdding] = useState(false);
+  const { type, name } = state.accounts.find((a) => String(a.id) === account)!;
+  const owed = type === 'credit';
+  const typed = parseInput(text);
+  const amount = typed === null ? null : owed ? 0 - typed : typed;
+  const { data, error, loading } = useDb<Compared>(amount === null || !on ? null : `cash/check?account=${account}&date=${on}&amount=${amount}`);
+  const now = amount === null || !on || loading ? null : data;
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!now?.canAdd || !now.difference || error) return;
     setBusy(true);
     try {
-      toast(await work());
+      const { difference } = await send<{ difference: number }>('cash/count', { account: Number(account), date: on, amount });
+      toast(`${formatIDR(Math.abs(difference))} ${difference < 0 ? 'less' : 'more'} than expected, added as one entry`);
+      onClose();
+    } catch {
+      setBusy(false);
+    }
+  };
+  if (adding && now) return <EntryForm cash={cash} first={{ account, way: now.difference < 0 ? 'out' : 'in' }} onClose={() => setAdding(false)} onSaved={onClose} />;
+  return (
+    <Dialog title="Check balance" sub="Compare what you see in your bank app, wallet or purse with this app." onClose={onClose}>
+      <form className="form" onSubmit={add}>
+        <div className="form-row">
+          <Field wide label="Account"><Select value={account} onChange={setAccount} options={state.accounts.filter(checked).map((a) => [String(a.id), a.name] as const)} /></Field>
+          <Field label="On"><Input type="date" value={on} onChange={(e) => setOn(e.target.value)} required /></Field>
+        </div>
+        <Field label={owed ? 'What you owe' : type === 'cash' ? 'Cash you have' : 'Balance you see'}>
+          <MoneyInput className="entry-amount" autoFocus value={text} placeholder="150.000" aria-invalid={!!text.trim() && typed === null} onChange={(e) => setText(e.target.value)} required />
+        </Field>
+        <div role="status">
+          {error && amount !== null ? <Notice tone="bad">{error}</Notice> : now && (now.difference === 0 ? <Notice tone="good">It matches. {name} is right on {formatDate(on)}.</Notice> : (
+            <div className="entry-check">
+              <Stat label="This app expects" value={formatIDR(owed ? 0 - now.expected : now.expected)} />
+              <Stat label="Difference" value={formatIDR(owed ? 0 - now.difference : now.difference, { sign: true })} />
+              <p className="muted">
+                {now.canAdd ? 'If you know which payments are missing, add them. Otherwise add the difference as one entry.'
+                  : <>{now.difference < 0 ? 'Money out may be missing here' : 'Money in may be missing here'}{now.typed > 0 && `, or ${now.typed === 1 ? 'the entry' : `one of the ${now.typed} entries`} you typed since the last statement is wrong`}. Add what is missing, or import the next statement: that settles it.</>}
+              </p>
+            </div>
+          ))}
+        </div>
+        <div className="row end">
+          <Button onClick={onClose}>{now?.difference === 0 ? 'Close' : 'Cancel'}</Button>
+          {!!now?.difference && !error && <Button kind={now.canAdd ? 'plain' : 'primary'} onClick={() => setAdding(true)}>Add entry</Button>}
+          {!!now?.difference && !error && now.canAdd && <Button kind="primary" type="submit" busy={busy}>Add the difference</Button>}
+        </div>
+      </form>
+      {Number(account) === cash.account && <CashSettings cash={cash} name={name} onClose={onClose} />}
+    </Dialog>
+  );
+}
+
+function CashSettings({ cash, name, onClose }: { cash: Cash; name: string; onClose: () => void }) {
+  const { state, send, toast } = useApp();
+  const [since, setSince] = useState(cash.since ?? state.today);
+  const [start, setStart] = useState(cash.start === null ? '' : plain(cash.start));
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const act = async (body: object, done: string) => {
+    setBusy(true);
+    try {
+      await send('cash/setup', body);
+      toast(done);
       onClose();
     } catch { /* already shown */ } finally {
       setBusy(false);
     }
   };
-  const count = (e: FormEvent) => {
-    e.preventDefault();
-    const value = parseInput(amount);
-    if (value === null || value < 0) return setProblem({ count: 'Enter the cash you have, like 150.000.' });
-    void act(async () => {
-      const { difference } = await send<{ difference: number }>('cash/count', { date: on, amount: value });
-      return !difference ? 'Your cash matches' : difference < 0 ? `${formatIDR(-difference)} added as spent without a note` : `${formatIDR(difference)} more than expected added`;
-    });
-  };
   const change = (e: FormEvent) => {
     e.preventDefault();
     const value = parseInput(start);
-    if (value === null || value < 0) return setProblem({ setup: 'Enter the cash you had, like 200.000.' });
-    void act(async () => (await send('cash/setup', { account: cash.account, start: value, since }), 'Saved'));
+    if (value === null || value < 0) return setProblem('Enter the cash you had, like 200.000.');
+    void act({ account: cash.account, start: value, since }, 'Saved');
   };
   return (
-    <Dialog title="Count my cash" sub={account && `${account.name} · ${formatIDR(account.balance ?? 0)} expected now`} onClose={onClose}>
-      <form className="form" onSubmit={count}>
-        <Field label="Cash you have">
-          <MoneyInput className="entry-amount" autoFocus value={amount} placeholder="150.000" onChange={(e) => (setAmount(e.target.value), setProblem({}))} required />
-        </Field>
+    <Fold title="Cash settings">
+      <form className="form" onSubmit={change}>
+        {cash.since && <p className="muted">ATM withdrawals from {formatDate(cash.since)} on go into {name}.</p>}
         <div className="form-row">
-          <Field label="On"><Input type="date" value={on} min={cash.since ?? undefined} onChange={(e) => setOn(e.target.value)} required /></Field>
+          <Field label="Cash you had"><MoneyInput value={start} onChange={(e) => (setStart(e.target.value), setProblem(''))} required /></Field>
+          <Field label="At the start of"><Input type="date" value={since} onChange={(e) => setSince(e.target.value)} required /></Field>
         </div>
-        <p className="muted">Any difference is added as one entry, so your cash stays right.</p>
-        {problem.count && <Notice tone="bad">{problem.count}</Notice>}
-        <div className="row end"><Button onClick={onClose}>Cancel</Button><Button kind="primary" type="submit" busy={busy}>Save</Button></div>
+        {problem && <Notice tone="bad">{problem}</Notice>}
+        <div className="row end">
+          <Button kind="danger" disabled={busy} onClick={() => act({ off: true }, 'Withdrawals count as spending again')}>Stop moving withdrawals</Button>
+          <Button type="submit" busy={busy}>Save settings</Button>
+        </div>
       </form>
-      <Fold title="Cash settings">
-        <form className="form" onSubmit={change}>
-          {cash.since && <p className="muted">ATM withdrawals from {formatDate(cash.since)} on go into {account?.name}.</p>}
-          <div className="form-row">
-            <Field label="Cash you had"><MoneyInput value={start} onChange={(e) => (setStart(e.target.value), setProblem({}))} required /></Field>
-            <Field label="At the start of"><Input type="date" value={since} onChange={(e) => setSince(e.target.value)} required /></Field>
-          </div>
-          {problem.setup && <Notice tone="bad">{problem.setup}</Notice>}
-          <div className="row end">
-            <Button kind="danger" disabled={busy} onClick={() => act(async () => (await send('cash/setup', { off: true }), 'Withdrawals count as spending again'))}>Stop moving withdrawals</Button>
-            <Button type="submit" busy={busy}>Save settings</Button>
-          </div>
-        </form>
-      </Fold>
-    </Dialog>
+    </Fold>
   );
 }

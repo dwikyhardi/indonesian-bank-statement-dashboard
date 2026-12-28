@@ -5,3 +5,6 @@
 .control.entry-amount > .lead { left: 16px; font-size: 18px; font-weight: 600; }
 .control.entry-amount > .lead ~ input { padding-left: 50px; }
 .entry-amount > input::placeholder { color: color-mix(in srgb, var(--ink-2) 72%, var(--surface)); }
+/* What the app expects and how far off that is, once a balance is typed. */
+.entry-check { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; }
+.entry-check > p { grid-column: 1 / -1; }

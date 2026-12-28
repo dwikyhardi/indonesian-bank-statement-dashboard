@@ -107,7 +107,7 @@ function Hero({ data, compare, shown, onHot, onPick }: { data: Spent; compare: b
         </div>
       )}
       {!compare && <p className="sp-note">Your statements start on {formatDate(state.first!)}, so there is no full period before this one to compare with. Try a shorter period.</p>}
-      {period.to > monthEnd(state.last!) && <p className="sp-note">Your statements end on {formatDate(state.last!)}, so this period is not complete.</p>}
+      {period.to > monthEnd(state.last!) && <p className="sp-note">Your transactions end on {formatDate(state.last!)}, so this period is not complete.</p>}
     </section>
   );
 }
@@ -213,7 +213,7 @@ function Budgets() {
             <BigMoney value={Math.abs(all.left)} />
             <p className="sp-said">
               {formatIDR(all.spent)} spent of {formatIDR(all.monthly)}, {shareOf(all.spent, all.monthly)}
-              {gone && <> · your statements reach {formatDate(state.last!)}, {shareOf(gone, days)} of the month</>}
+              {gone && <> · your transactions reach {formatDate(state.last!)}, {shareOf(gone, days)} of the month</>}
               {over > 0 && <span className="bud-over"><Icon name="warn" size={13} />{over} over budget</span>}
             </p>
             {history.data && <MonthBars months={history.data.months} values={history.data.budgeted} limit={all.monthly} limitName="Budget" chosen={month} onChoose={setChosen} label="Spending in these categories by month" />}

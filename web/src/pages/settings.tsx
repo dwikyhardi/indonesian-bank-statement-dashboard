@@ -106,7 +106,7 @@ function Accounts() {
                   <div><b>{a.name}</b><small>{ACCOUNT_TYPES.find((t) => t[0] === a.type)?.[1]}{a.institution && ` · ${a.institution}`}{a.last4 && ` · ends in ${a.last4}`}</small></div>
                   <div className="held"><span>{count(a.transactions, 'transaction')}</span><small>{count(a.statements, 'statement')}</small></div>
                   <span className="acts"><Button kind="ghost" small onClick={() => setEdit(a)} aria-label={`Edit ${a.name}`}>Edit</Button><Button kind="ghost" small icon="trash" onClick={() => setDrop(a)} aria-label={`Delete ${a.name}`} title="Delete" /></span>
-                  <div className="amount">{a.balance === null ? <span className="muted">No balance</span> : <Money value={a.balance} strong />}<small>{a.balanceDate ? `on ${formatDate(a.balanceDate)}` : ''}</small></div>
+                  <div className="amount">{a.balance === null ? <span className="muted">No balance</span> : <Money value={a.balance} strong />}<small>{a.balanceDate ? `on ${formatDate(a.balanceDate)}` : ''}{a.typed > 0 && ` · with ${a.typed} ${a.typed === 1 ? 'entry' : 'entries'} you typed since`}</small></div>
                 </li>
               ))}
             </ul>

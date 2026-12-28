@@ -99,3 +99,14 @@ export class ImportError extends Error {
     this.code = code;
   }
 }
+
+/** An entry the user typed that a statement has an answer for. Shown before saving. */
+export interface TypedEntry {
+  id: number; date: ISODate; description: string; amount: Sen; split: boolean;
+  /** Index of the statement row that is clearly the same payment; null when the user has to say. */
+  row: number | null;
+  /** False when the statement is complete without it, so keeping it would count money that never moved. */
+  canWait: boolean;
+}
+/** The row that takes the place of a typed entry, or what happens to the entry without one. */
+export type TypedChoice = number | 'delete' | 'wait';

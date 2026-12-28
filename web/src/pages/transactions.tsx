@@ -29,8 +29,9 @@ export default function Transactions() {
 const HELP = (
   <>
     <h3>Entries you add</h3>
-    <p>Add entry is for money no statement shows, such as cash. Entries go only into accounts without statements, so they never mix with what a statement says.</p>
-    <p>Once a cash account is set up, ATM withdrawals from its start day move into it and stop counting as spending. What you add there counts instead. Count my cash adds the difference between what you have and what the app expects.</p>
+    <p>Add entry is for cash, and for a payment no statement shows yet. In an account with statements it counts until the next statement comes. Then the statement row takes its place and keeps its category and note, and the import asks about entries it cannot find.</p>
+    <p>Once a cash account is set up, ATM withdrawals from its start day move into it and stop counting as spending. What you add there counts instead.</p>
+    <p>Check balance compares the balance you see with the one the app expects. In an account without statements, such as cash, it can add the difference as one entry.</p>
     <p>To count a withdrawal as spending after all, open it and choose Not my own transfer.</p>
     <h3>In and out</h3>
     <p>These add up the rows below, without transfers between your own accounts. A refund counts as money in here, while the Overview takes it off your spending, so the two can differ.</p>

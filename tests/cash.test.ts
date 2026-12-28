@@ -63,9 +63,10 @@ test('withdrawals before the start stay spending', () => {
   assert.equal(balance(db, cash), 200_000_00);
 });
 
-test('typed entries go only into accounts without statements, and change or go only when typed', () => {
+test('typed entries go only after the last statement, and change or go only when typed', () => {
   const { db, bank, cash, withdrawal } = start();
-  assert.throws(() => call(db, 'POST cash/entry', { account: bank, date: '2026-05-06', amount: -1_000_00, name: 'Parkir' }), /without statements/);
+  assert.throws(() => call(db, 'POST cash/entry', { account: bank, date: '2026-05-05', amount: -1_000_00, name: 'Parkir' }), /go up to 5 May 2026/);
+  assert.throws(() => call(db, 'POST cash/setup', { account: bank, start: 0, since: '2026-05-05' }), /cash account without statements/);
   assert.throws(() => call(db, 'POST cash/entry', { account: cash, date: '2026-05-06', amount: 0, name: 'Parkir' }), /amount/);
   assert.throws(() => call(db, 'POST cash/entry', { account: cash, date: '2026-05-06', amount: 1.5, name: 'Parkir' }), /not valid/);
   assert.throws(() => call(db, 'POST cash/entry', { id: withdrawal, account: cash, date: '2026-05-06', amount: -1_000_00, name: 'Parkir' }), /Only entries you typed/);
@@ -77,11 +78,8 @@ test('typed entries go only into accounts without statements, and change or go o
   assert.equal(get(db, 'SELECT 1 FROM transactions WHERE id = ?', id), undefined);
 });
 
-test('a statement never goes into an account with typed entries, nor into the cash account', () => {
+test('a statement never goes into the cash account', () => {
   const { db, cash } = start();
-  const wallet = addAccount(db, 'Dompet Rekaan', 'ewallet');
-  call(db, 'POST cash/entry', { account: wallet, date: '2026-05-06', amount: -10_000_00, name: 'Kopi' });
-  assert.throws(() => put(db, wallet, statement([['2026-05-07', 'KOPI CONTOH', -10_000]])), /entries you typed/);
   assert.throws(() => put(db, cash, statement([['2026-05-07', 'KOPI CONTOH', -10_000]])), /cash account/);
 });
 

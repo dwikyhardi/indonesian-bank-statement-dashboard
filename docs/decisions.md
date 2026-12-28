@@ -105,12 +105,30 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   part, marked "1 of 2".
 - **Cash counts as spending when it is spent, not when it is taken out.** From the day the cash account
   starts, each ATM withdrawal or cash deposit gets a matching row there, paired as an own transfer. Saying
-  "Not my own transfer" puts the withdrawal back into spending for good. "Count my cash" adds the difference
+  "Not my own transfer" puts the withdrawal back into spending for good. "Check balance" adds the difference
   between what the user has and what the app expects, so nobody has to type every purchase. Moving
   withdrawals cannot be stopped while the cash account has entries from its start on: the withdrawals would
   count as spending next to the entries. Deleting the cash account stops it.
-- **Entries typed by hand go only into accounts without statements.** In an account with statements they
-  would be matched as duplicates and break the balance check, so such an account refuses a statement.
+- **An entry typed into an account with statements is provisional.** It can only be dated after the last
+  statement, because everything before is complete. When the next one arrives, the row with the same amount
+  up to 3 days away (5 for a card, which posts later) takes its place. It stays the same transaction, so the
+  category, note, split and transfer stay, and the bank's date, text and amount win.
+- **Only a clear match is made without asking**: when every other choice would be the same shop and the same
+  entry. An entry that a balanced statement does not show was wrong, or is in there with another amount. The
+  user points at the row or deletes it. Keeping it would count money that never moved, and the balance would not
+  show that, because it starts again from each closing balance. An entry of the last days may wait for the
+  next statement, and so may any entry when the statement did not add up.
+- **Undoing an import also removes the typed entries it replaced.** They are statement rows by then. The
+  dialog says so.
+- **Subscriptions, trends, "What changed" and the start of the forecast ignore typed entries when they ask how far the
+  statements go.** Otherwise one coffee typed today would make every subscription look ended and an empty month
+  look complete. The chosen period does reach them, so they are seen. The balance has them, and says how many.
+  An entry that waits for the next statement is added to the closing balance, which does not have it.
+- **The forecast has typed entries on their own day.** Since the last statement they stand for the usual day-to-day
+  spending of those days, so a coffee does not count twice and a laptop still lowers the balance.
+- **"Check balance" adds the difference as one entry only in accounts without statements.** Elsewhere it shows the
+  difference: a lump sum matches no row, so it would count next to the payments it stands for. Gold,
+  property and loans get a new balance instead, because their worth changes without payments.
 - **Trends cover 12 months up to the newest transaction of the chosen accounts.** A month without data at
   its start or end is partial: drawn lighter and left out of the average and the trend. The trend compares the
   last 3 full months with the 3 before: rising or falling at 15% and at least Rp100.000 a month, otherwise

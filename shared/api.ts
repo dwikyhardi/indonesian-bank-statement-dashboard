@@ -19,6 +19,8 @@ export interface Flow { nodes: FlowNode[]; links: FlowLink[]; totals: FlowTotals
 export interface Account {
   id: number; name: string; institution: string; type: string; last4: string | null;
   balance: number | null; balanceDate: ISODate | null; lastTransaction: ISODate | null; transactions: number; statements: number;
+  /** Typed entries in the balance that no statement shows yet. They are not what `balanceDate` stands for. */
+  typed: number;
 }
 export interface LedgerRow {
   id: number; account_id: number; date: ISODate; time: string | null; description: string; amount: number;
@@ -26,8 +28,8 @@ export interface LedgerRow {
   instalment_no: number | null; instalment_of: number | null;
   /** 1 when the parts carry the categories; `category` is then null. */
   split: number;
-  /** 1 when typed by the user. `cash_from` is the withdrawal this cash came from. */
-  entered: number; cash_from: number | null;
+  /** 1 when typed by the user, and `provisional` while a statement is still to take its place. `cash_from` is the withdrawal this cash came from. */
+  entered: number; provisional: number; cash_from: number | null;
   transfer_id: number | null; transfer_status: string | null; transfer_kind: string | null; transfer_out: number | null; transfer_in: number | null;
 }
 

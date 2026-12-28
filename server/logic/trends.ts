@@ -2,7 +2,7 @@
 import { addMonths, monthEnd, monthStart, type ISODate } from '../../shared/dates.ts';
 import type { CategoryTrend, Trend, TrendMonth, Trends } from '../../shared/api.ts';
 import { mulDiv, sum } from '../../shared/money.ts';
-import { all, get, type Db } from '../db.ts';
+import { all, get, provisional, type Db } from '../db.ts';
 import { buildFlow } from './flow.ts';
 
 export const TREND_MONTHS = 6;
@@ -14,7 +14,7 @@ const SPENT = new Set(['expense', 'fees', 'todo']);
 export function trends(db: Db, accounts: number[]): Trends {
   // The span of the chosen accounts: one whose statements stop earlier must not read as a drop to zero.
   const span = get<{ first: string | null; last: string | null }>(db,
-    `SELECT MIN(date) first, MAX(date) last FROM transactions WHERE ? = '[]' OR account_id IN (SELECT value FROM json_each(?))`, JSON.stringify(accounts), JSON.stringify(accounts))!;
+    `SELECT MIN(date) first, MAX(date) last FROM transactions t WHERE NOT ${provisional()} AND (? = '[]' OR account_id IN (SELECT value FROM json_each(?)))`, JSON.stringify(accounts), JSON.stringify(accounts))!;
   if (!span.first || !span.last) return { months: [], full: 0, categories: [], all: { values: [], average: null, trend: null }, budgeted: [] };
   const { first, last } = span as { first: ISODate; last: ISODate };
   // Statements arrive late, so the year ends with the newest transaction and not with today.

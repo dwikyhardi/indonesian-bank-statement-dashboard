@@ -1,38 +1,44 @@
 import { addDays, addMonths, monthEnd, type ISODate } from '../../shared/dates.ts';
 import type { Account, NetWorth } from '../../shared/api.ts';
-import { all, type Db } from '../db.ts';
+import { all, COVERS_TO, provisional, WAITING, type Db } from '../db.ts';
 
-interface Known { date: ISODate; balance: number }
+/** `stated`: printed by a statement, not typed by the user. */
+interface Known { date: ISODate; balance: number; stated: boolean }
 
 /** Balances we know for certain: what statements printed and what the user typed. */
 export function knownBalances(db: Db): Map<number, Known[]> {
-  const rows = all<{ account_id: number; date: string; balance: number }>(db,
-    `SELECT account_id, period_end AS date, closing AS balance, 1 AS rank FROM imports WHERE closing IS NOT NULL AND period_end IS NOT NULL
+  const rows = all<{ account_id: number; date: string; balance: number; rank: number }>(db,
+    `SELECT account_id, ${COVERS_TO} AS date, closing AS balance, 1 AS rank FROM imports i WHERE closing IS NOT NULL AND period_end IS NOT NULL
      UNION ALL SELECT account_id, date(period_start, '-1 day'), opening, 0 FROM imports WHERE opening IS NOT NULL AND period_start IS NOT NULL
      UNION ALL SELECT account_id, date, balance, 2 FROM balances ORDER BY account_id, date, rank`);
   const out = new Map<number, Known[]>();
   for (const r of rows) {
     const list = out.get(r.account_id) ?? [];
     if (list.at(-1)?.date === r.date) list.pop();
-    list.push({ date: r.date, balance: r.balance });
+    list.push({ date: r.date, balance: r.balance, stated: r.rank < 2 });
     out.set(r.account_id, list);
   }
   return out;
 }
 
-export interface BalanceAt { balance: number; carriedBack: boolean }
+/** `typed` counts the entries in the balance that no statement shows yet. */
+export interface BalanceAt { balance: number; carriedBack: boolean; typed: number }
 
 /** Balance of each account at the end of `dates`, from the nearest known balance before it. */
 export function balancesAt(db: Db, dates: ISODate[]): Map<number, (BalanceAt | null)[]> {
   const known = knownBalances(db);
   const out = new Map<number, (BalanceAt | null)[]>();
-  const move = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND date > ? AND date <= ?');
+  // An entry that waits for the next statement is spent already, but not in the balance the last one printed.
+  const move = db.prepare(`SELECT COALESCE(SUM(amount), 0) AS s, COALESCE(SUM(${provisional()}), 0) AS typed FROM transactions t WHERE account_id = ? AND date <= ? AND (date > ? OR (? AND ${WAITING}))`);
   for (const { id } of all<{ id: number }>(db, 'SELECT id FROM accounts')) {
     const list = known.get(id) ?? [];
     out.set(id, dates.map((d) => {
       const before = list.findLast((k) => k.date <= d);
-      if (before) return { balance: before.balance + (move.get(id, before.date, d) as { s: number }).s, carriedBack: false };
-      return list[0] ? { balance: list[0].balance, carriedBack: true } : null;
+      if (before) {
+        const { s, typed } = move.get(id, d, before.date, before.stated ? 1 : 0) as { s: number; typed: number };
+        return { balance: before.balance + s, carriedBack: false, typed };
+      }
+      return list[0] ? { balance: list[0].balance, carriedBack: true, typed: 0 } : null;
     }));
   }
   return out;
@@ -42,14 +48,16 @@ export function listAccounts(db: Db): Account[] {
   const far = '2099-12-31';
   const now = balancesAt(db, [far]);
   const known = knownBalances(db);
-  return all<Omit<Account, 'balance' | 'balanceDate'>>(db,
+  return all<Omit<Account, 'balance' | 'balanceDate' | 'typed'> & { settled: string | null }>(db,
     `SELECT a.id, a.name, a.institution, a.type, a.last4, (SELECT MAX(date) FROM transactions WHERE account_id = a.id) AS lastTransaction,
+       (SELECT MAX(date) FROM transactions t WHERE account_id = a.id AND NOT ${provisional()}) AS settled,
        (SELECT COUNT(*) FROM transactions WHERE account_id = a.id) AS transactions, (SELECT COUNT(*) FROM imports WHERE account_id = a.id) AS statements
      FROM accounts a ORDER BY CASE a.type WHEN 'bank' THEN 0 WHEN 'savings' THEN 1 WHEN 'ewallet' THEN 2 WHEN 'cash' THEN 3 WHEN 'credit' THEN 4 WHEN 'loan' THEN 5 ELSE 6 END, a.name`)
-    .map((a) => {
+    .map(({ settled, ...a }) => {
       const stated = known.get(a.id)?.at(-1)?.date ?? null;
-      const balanceDate = stated && a.lastTransaction && a.lastTransaction > stated ? a.lastTransaction : stated;
-      return { ...a, balance: now.get(a.id)?.[0]?.balance ?? null, balanceDate };
+      const balanceDate = stated && settled && settled > stated ? settled : stated;
+      const at = now.get(a.id)?.[0];
+      return { ...a, balance: at?.balance ?? null, balanceDate, typed: at?.typed ?? 0 };
     });
 }
 

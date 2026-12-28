@@ -215,6 +215,17 @@ function reidentify(db: Db) {
   });
 }
 
+/** The first and last day a statement `i` covers. Some print no first day, and some name the end of a month that was still running when they were saved. */
+const COVERS_FROM = "COALESCE(i.period_start, date(i.period_end, '-30 day'))";
+export const COVERS_TO = "MIN(i.period_end, date(i.created_at, '+7 hours'))";
+/**
+ * A typed transaction (`t`, or the name given) that a statement will take the place of. It is an estimate until then, so
+ * it never says how far the data of its account goes. What was kept by hand before the first statement is not.
+ */
+export const provisional = (t = 't') => `(${t}.entered = 1 AND EXISTS (SELECT 1 FROM imports i WHERE i.account_id = ${t}.account_id AND ${COVERS_FROM} <= ${t}.date))`;
+/** A typed transaction `t` inside a statement that did not show it yet, so the closing balance does not have it either. */
+export const WAITING = `(t.entered = 1 AND EXISTS (SELECT 1 FROM imports i WHERE i.account_id = t.account_id AND t.date BETWEEN ${COVERS_FROM} AND ${COVERS_TO}))`;
+
 export function tx<T>(db: Db, fn: () => T): T {
   db.exec('BEGIN IMMEDIATE');
   try {

@@ -36,8 +36,10 @@ not repeat them.
   not add up money on their own.
 - A split transaction counts through its parts. Anything that adds up by category reads the view
   `entries`, not `ledger`.
-- Entries typed by hand go only into accounts without statements, so they never meet the import or its
-  balance check.
+- An entry typed into an account with statements is provisional. It is dated after the last statement, and
+  the next one takes its place row by row. One that a complete statement does not show is decided by the
+  user, never kept or dropped silently. Typed entries are never part of the balance check of an import.
+- A lump sum for a difference goes only into accounts without statements: no row would ever replace it.
 - The user's corrections always win over rules, also after the rules change.
 
 ## Commands
@@ -58,7 +60,7 @@ not repeat them.
 | `server/main.ts`, `http.ts`, `auth.ts`, `paths.ts` | Start-up, request checks and headers, sign-in, data folder |
 | `server/api.ts`, `routes/` | Data routes; `routes/` holds one file per feature (split, categories, cash, backup, trends, goals) |
 | `server/input.ts`, `databases.ts`, `db.ts` | Input checks and shared query parts; the two open databases; the schema and its update steps |
-| `server/import/` | Reading files: `pdf`, `ocr`, `csv`, then `formats` (known banks) or `guess`, `statement` (rows and balance check), `commit` (duplicates, saving) |
+| `server/import/` | Reading files: `pdf`, `ocr`, `csv`, then `formats` (known banks) or `guess`, `statement` (rows and balance check), `typed` (entries it replaces), `commit` (duplicates, saving) |
 | `server/logic/` | Merchants, transfers, flow, balances, recurring payments, debts, forecast, trends, goals, what changed this month |
 | `server/demo.ts`, `demo-files.ts` | Made-up data and made-up sample files |
 | `desktop/launcher.swift`, `scripts/package-mac.ts` | The Mac app: the program around the server, and the script that puts it together |

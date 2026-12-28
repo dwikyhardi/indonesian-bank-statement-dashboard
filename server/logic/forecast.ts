@@ -1,8 +1,8 @@
 import { addDays, addMonths, diffDays, type ISODate } from '../../shared/dates.ts';
 import { mulDiv, sum } from '../../shared/money.ts';
 import type { Forecast, ForecastEvent, Planned } from '../../shared/api.ts';
-import { all, get, type Db } from '../db.ts';
-import { listAccounts } from './balances.ts';
+import { all, get, provisional, type Db } from '../db.ts';
+import { balancesAt, listAccounts } from './balances.ts';
 import { findInstalments, findRecurring, median, step } from './recurring.ts';
 
 const DAYS = 90;
@@ -13,7 +13,7 @@ export function forecast(db: Db, today: ISODate): Forecast | null {
   const accounts = listAccounts(db).filter((a) => ['bank', 'savings', 'ewallet', 'cash'].includes(a.type));
   const liquid = accounts.filter((a) => a.balance !== null);
   if (!liquid.length) return null;
-  const latest = get<{ d: string | null }>(db, `SELECT MAX(date) d FROM transactions WHERE account_id IN (${liquid.map((a) => a.id).join(',')})`)?.d;
+  const latest = get<{ d: string | null }>(db, `SELECT MAX(date) d FROM transactions t WHERE NOT ${provisional()} AND account_id IN (${liquid.map((a) => a.id).join(',')})`)?.d;
   const stated = liquid.map((a) => a.balanceDate!).sort().at(-1)!;
   // Start where the data ends. Pretending last month's balance is today's would be wrong.
   const start = [latest ?? stated, stated].sort().at(-1)!;
@@ -21,7 +21,12 @@ export function forecast(db: Db, today: ISODate): Forecast | null {
   const end = addDays(from, DAYS);
   const ids = liquid.map((a) => a.id).join(',');
 
-  const events: ForecastEvent[] = [];
+  // Typed after the last statement: known, so not a guess. Money between two of these accounts stays inside.
+  const later = all<{ id: number; date: string; amount: number; name: string; category: string | null }>(db,
+    `SELECT l.id, l.date, l.amount, l.merchant AS name, l.category FROM ledger l WHERE ${provisional('l')} AND l.account_id IN (${ids}) AND l.date > ? AND l.date <= ?
+       AND NOT EXISTS (SELECT 1 FROM transfers x JOIN transactions o ON o.id = IIF(x.out_id = l.id, x.in_id, x.out_id)
+         WHERE x.status IN ('auto','confirmed') AND l.id IN (x.out_id, x.in_id) AND o.account_id IN (${ids}))`, from, end);
+  const events: ForecastEvent[] = later.map((t) => ({ date: t.date, name: t.name, amount: t.amount, kind: 'planned', category: t.category }));
   const recurring = findRecurring(db).filter((r) => r.active && r.verdict !== 'no');
   // Already in an event, or on its way through a card payment: not day-to-day spending as well.
   const skip = new Set(recurring.flatMap((r) => r.ids));
@@ -33,7 +38,8 @@ export function forecast(db: Db, today: ISODate): Forecast | null {
   for (const p of all<Planned>(db, 'SELECT * FROM planned')) {
     const day = Number(p.next_date.slice(8, 10));
     for (let d = p.next_date; d <= end; d = p.cadence === 'weekly' ? addDays(d, 7) : addMonths(d, p.cadence === 'yearly' ? 12 : 1, day)) {
-      if (d > from) events.push({ date: d, name: p.name, amount: p.amount, kind: 'planned', category: null });
+      const paid = later.some((t) => t.amount === p.amount && Math.abs(diffDays(t.date, d)) <= 3);
+      if (d > from && !paid) events.push({ date: d, name: p.name, amount: p.amount, kind: 'planned', category: null });
       if (p.cadence === 'once') break;
     }
   }
@@ -73,17 +79,23 @@ export function forecast(db: Db, today: ISODate): Forecast | null {
   const left = (moved: number) => Math.max(0, -sum(usual.filter((u) => u.moved === moved).map((u) => u.amount)));
   const dailySpend = mulDiv(left(0) + left(1), 1, basisDays);
 
-  const startBalance = sum(liquid.map((a) => a.balance!));
+  // In the days that have passed, what was typed stands for the usual spending. Only more than usual lowers the balance.
+  const elapsed = Math.max(0, diffDays(today, from));
+  const everyday = later.filter((t) => t.amount < 0 && !skip.has(t.id));
+  const usualBy = (n: number, date: ISODate) => dailySpend * n - Math.min(dailySpend * Math.min(n, elapsed), -sum(everyday.filter((t) => t.date <= date).map((t) => t.amount)));
+
+  const at = balancesAt(db, [from]);
+  const startBalance = sum(liquid.map((a) => at.get(a.id)![0]!.balance));
   const days: Forecast['days'] = [{ date: from, known: startBalance, expected: startBalance }];
   let known = startBalance;
   for (let n = 1; n <= DAYS; n++) {
     const date = addDays(from, n);
     for (const e of events) if (e.date === date) known += e.amount;
-    days.push({ date, known, expected: known - dailySpend * n });
+    days.push({ date, known, expected: known - usualBy(n, date) });
   }
   const lowest = days.reduce((a, b) => (b.expected < a.expected ? b : a));
   return {
-    start: from, startBalance, days, events, totals: { in: sum(events.filter((e) => e.amount > 0).map((e) => e.amount)), out: sum(events.filter((e) => e.amount < 0).map((e) => e.amount)), everyday: -dailySpend * DAYS }, dailySpend, basisFrom, basisDays,
+    start: from, startBalance, days, events, totals: { in: sum(events.filter((e) => e.amount > 0).map((e) => e.amount)), out: sum(events.filter((e) => e.amount < 0).map((e) => e.amount)), everyday: 0 - usualBy(DAYS, end) }, dailySpend, basisFrom, basisDays,
     lowest: { date: lowest.date, balance: lowest.expected }, below: days.find((d) => d.expected < 0)?.date ?? null,
     accounts: liquid.map((a) => a.name), unknownAccounts: accounts.filter((a) => a.balance === null).map((a) => a.name),
   };

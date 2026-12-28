@@ -18,8 +18,8 @@ export function statement(rows: Short[], opening: number | null = null, closing:
   };
 }
 let n = 0;
-export const put = (db: Db, accountId: number, s: Statement, choices: CommitInput['choices'] = {}) =>
-  commitImport(db, { accountId, layout: 'test', kind: 'csv', fileHash: `t${n++}`, statement: s, choices });
+export const put = (db: Db, accountId: number, s: Statement, choices: CommitInput['choices'] = {}, typed: CommitInput['typed'] = {}) =>
+  commitImport(db, { accountId, layout: 'test', kind: 'csv', fileHash: `t${n++}`, statement: s, choices, typed });
 
 /** Invented text at given positions: [y, [x, width, text]...]. */
 export function page(p: number, rows: [number, ...[number, number, string][]][]): PdfItem[] {

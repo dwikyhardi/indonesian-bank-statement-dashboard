@@ -1,7 +1,7 @@
 // Input checks and the parts of queries that more than one group of routes needs.
 import type { FlowQuery } from './logic/flow.ts';
 import { isISO } from '../shared/dates.ts';
-import { get, run, tx, type Db } from './db.ts';
+import { get, provisional, run, tx, type Db } from './db.ts';
 import { matchTransfers } from './logic/transfers.ts';
 
 /** A message for the user, with the HTTP status that goes with it. */
@@ -60,7 +60,7 @@ export const flowQuery = (q: URLSearchParams): FlowQuery => {
 };
 export const accountList = (q: URLSearchParams) => (q.get('accounts') ?? '').split(',').filter(Boolean).map((x) => int(x, 'Account'));
 
-export const ROW = `l.id, l.account_id, l.date, l.time, l.description, l.amount, l.merchant, l.merchant_key, l.category, l.category_source, l.note, l.instalment_no, l.instalment_of, l.split, l.entered, l.cash_from,
+export const ROW = `l.id, l.account_id, l.date, l.time, l.description, l.amount, l.merchant, l.merchant_key, l.category, l.category_source, l.note, l.instalment_no, l.instalment_of, l.split, l.entered, l.cash_from, ${provisional('l')} AS provisional,
   x.id AS transfer_id, x.status AS transfer_status, x.kind AS transfer_kind, x.out_id AS transfer_out, x.in_id AS transfer_in`;
 /** An entry can be one half of an applied transfer and also be offered in another pair: the applied one counts. */
 export const LEDGER = `ledger l LEFT JOIN transfers x ON x.id = (SELECT y.id FROM transfers y WHERE (y.out_id = l.id OR y.in_id = l.id) AND y.status <> 'rejected' ORDER BY y.status = 'suggested', y.id LIMIT 1)`;

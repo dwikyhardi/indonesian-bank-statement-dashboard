@@ -36,7 +36,7 @@ export default function NetWorth() {
             return (
               <li key={a.id}>
                 <AccountMark type={a.type} />
-                <span className="pl-what"><b>{a.name}</b><small>{TYPE[a.type]}{a.balanceDate ? ` · on ${formatDate(a.balanceDate)}` : ''}</small></span>
+                <span className="pl-what"><b>{a.name}</b><small>{TYPE[a.type]}{a.balanceDate ? ` · on ${formatDate(a.balanceDate)}` : ''}{a.typed > 0 && ` · with ${a.typed} ${a.typed === 1 ? 'entry' : 'entries'} you typed since`}</small></span>
                 <span className="pl-share">{!!a.balance && !!total && <><Bar value={a.balance / total} color={a.balance < 0 ? 'var(--out)' : 'var(--in)'} /><small>{shareOf(Math.abs(a.balance), Math.abs(total))} of what you {a.balance < 0 ? 'owe' : 'own'}</small></>}</span>
                 <span className="pl-cost">{a.balance === null ? <span className="tag todo">Balance unknown</span> : <Money value={a.balance} strong />}</span>
                 <span className="pl-acts">{a.balance === null ? <Button small onClick={() => setEdit(a)}>Enter a balance</Button> : (!a.statements || data.manual.some((m) => m.account_id === a.id)) && <Button kind="ghost" small aria-label={`Update the balance of ${a.name}`} onClick={() => setEdit(a)}>Update</Button>}</span>

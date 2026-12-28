@@ -3,7 +3,8 @@ import { sum } from '../../shared/money.ts';
 import { all, get, getSetting, run, tx, type Db } from '../db.ts';
 import { identify } from '../logic/merchants.ts';
 import { matchTransfers } from '../logic/transfers.ts';
-import { ImportError, type Statement, type StatementRow } from './types.ts';
+import { coversFrom, typedEntries } from './typed.ts';
+import { ImportError, type Statement, type StatementRow, type TypedChoice } from './types.ts';
 
 export type RowStatus = 'new' | 'known' | 'possible';
 export interface PlannedRow extends StatementRow {
@@ -19,14 +20,11 @@ interface Existing { id: number; date: string; amount: number; canonical: string
 
 /**
  * Compares a statement with what is stored, one stored transaction per row at most, so two
- * identical purchases on one day stay two.
+ * identical purchases on one day stay two. Typed entries are not compared here, see typed.ts.
  */
 export function plan(db: Db, accountId: number | null, s: Statement): PlannedRow[] {
-  // Typed entries would be matched as duplicates and break the balance check, so the two never share an account.
   if (accountId !== null && getSetting(db, 'cash_account') === String(accountId))
     throw new ImportError('cash-account', 'This is your cash account, so it takes no statements. Choose another account.');
-  if (accountId !== null && get(db, 'SELECT 1 FROM transactions WHERE account_id = ? AND (entered = 1 OR cash_from IS NOT NULL)', accountId))
-    throw new ImportError('typed', 'This account has entries you typed, so it takes no statements. Choose another account, or delete those entries first.');
   const dates = s.rows.map((r) => r.date).sort();
   if (accountId === null || !dates.length) return s.rows.map((r) => ({ ...r, status: 'new', match: null }));
 
@@ -47,7 +45,7 @@ export function plan(db: Db, accountId: number | null, s: Statement): PlannedRow
 
   const existing = all<Existing>(db,
     `SELECT t.id, t.date, t.amount, t.canonical, t.balance, t.description FROM transactions t
-     WHERE t.account_id = ? AND t.date BETWEEN ? AND ?
+     WHERE t.account_id = ? AND t.entered = 0 AND t.date BETWEEN ? AND ?
        AND NOT EXISTS (SELECT 1 FROM import_rows r WHERE r.transaction_id = t.id AND r.import_id IN (${adjacent.length ? adjacent.join(',') : 'NULL'}))
      ORDER BY t.id`, accountId, dates[0]!, dates.at(-1)!);
   const pool = new Map<string, Existing[]>();
@@ -85,6 +83,8 @@ export interface CommitInput {
   statement: Statement;
   /** Row index → what the user decided. Rows that may be duplicates must have an entry. */
   choices: Record<number, 'add' | 'skip'>;
+  /** Typed entry → what the user decided. An entry without a clear row must have one. */
+  typed?: Record<number, TypedChoice>;
 }
 
 export interface CommitResult { importId: number; added: number; known: number; leftOut: number }
@@ -98,25 +98,47 @@ export function commitImport(db: Db, input: CommitInput): CommitResult {
     if (!rows.length) throw new ImportError('no-rows', 'No transactions were found, so there is nothing to import.');
     if (rows.some((r, i) => r.status === 'possible' && !input.choices[i]))
       throw new ImportError('undecided', 'Some rows may already be stored. Choose for each whether to add or skip it.');
+    const replaces = new Map<number, { id: number; amount: number }>(); // row → typed entry
+    for (const e of typedEntries(db, input.accountId, s, rows)) {
+      const choice = input.typed?.[e.id] ?? e.row;
+      if (choice === 'delete') removeTransactions(db, 'id = ?', e.id);
+      else if (typeof choice === 'number' && rows[choice]?.status === 'new' && !replaces.has(choice)) replaces.set(choice, e);
+      else if (choice !== 'wait' || !e.canWait) throw new ImportError('undecided', 'Entries you typed fall in the period of this statement. Choose for each which row it is.');
+    }
     const rec = s.reconciliation;
     const importId = Number(run(db,
       `INSERT INTO imports (account_id, layout, kind, file_hash, period_start, period_end, opening, closing, movement, difference, status,
          balances_checked, balances_broken, rows_total, rows_new, rows_known, rows_left_out) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,0)`,
-      input.accountId, input.layout, input.kind, input.fileHash, s.periodStart, s.periodEnd, rec.opening, rec.closing, rec.movement, rec.difference, rec.status,
+      input.accountId, input.layout, input.kind, input.fileHash, coversFrom(db, input.accountId, s), s.periodEnd, rec.opening, rec.closing, rec.movement, rec.difference, rec.status,
       rec.checkedBalances, rec.brokenAt.length, rows.length).lastInsertRowid);
     const insert = db.prepare(
       `INSERT INTO transactions (account_id, date, time, description, canonical, amount, balance, merchant_key, merchant, auto_category, hint, instalment_no, instalment_of)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const replace = db.prepare(
+      `UPDATE transactions SET account_id = ?, date = ?, time = ?, description = ?, canonical = ?, amount = ?, balance = ?, merchant_key = ?, merchant = ?, auto_category = ?, hint = ?,
+         instalment_no = ?, instalment_of = ?, entered = 0 WHERE id = ?`);
     const link = db.prepare('INSERT OR IGNORE INTO import_rows VALUES (?, ?)');
     const out: CommitResult = { importId, added: 0, known: 0, leftOut: 0 };
     rows.forEach((r, i) => {
+      const typed = replaces.get(i);
       const add = input.choices[i] ? input.choices[i] === 'add' : r.status === 'new';
-      if (add) {
+      if (typed || add) {
         const who = identify(r.description, r.amount, account.type === 'credit', r.date);
-        const id = insert.run(input.accountId, r.date, r.time, r.description, canonical(r.description), r.amount, r.balance, who.key, who.name, who.category, who.hint,
-          who.instalment?.no ?? null, who.instalment?.of ?? null).lastInsertRowid;
-        link.run(importId, id);
-        out.added++;
+        const values = [input.accountId, r.date, r.time, r.description, canonical(r.description), r.amount, r.balance, who.key, who.name, who.category, who.hint,
+          who.instalment?.no ?? null, who.instalment?.of ?? null];
+        if (typed) {
+          // The same transaction goes on, so its category, note, split and transfer stay. Parts cannot add up to another amount.
+          // A category said about the name the user typed goes along too, unless one is known for the merchant of the bank.
+          if (!get(db, 'SELECT 1 FROM merchants WHERE key = ? AND category_id IS NOT NULL', who.key))
+            run(db, 'UPDATE transactions SET own_category = (SELECT category_id FROM merchants WHERE key = merchant_key) WHERE id = ? AND own_category IS NULL', typed.id);
+          if (typed.amount !== r.amount) run(db, 'DELETE FROM parts WHERE transaction_id = ?', typed.id);
+          replace.run(...values, typed.id);
+          link.run(importId, typed.id);
+          out.known++;
+        } else {
+          link.run(importId, insert.run(...values).lastInsertRowid);
+          out.added++;
+        }
       } else if (r.match) {
         link.run(importId, r.match.id);
         out.known++;

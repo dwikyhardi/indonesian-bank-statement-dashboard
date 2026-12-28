@@ -6,6 +6,9 @@ name the columns, other banks. It shows where the money went: a flow chart from 
 budgets, what changed this month, subscriptions, debts, a forecast, savings goals and net worth. Search
 works from anywhere with ⌘K, and one button hides every amount while somebody looks on.
 
+Payments can be typed before their statement arrives. The statement then takes their place, so nothing counts
+twice, and Check balance compares what your bank app shows with what this app expects.
+
 It makes no outside requests, has no analytics and uses no AI service.
 
 *Bahasa Indonesia: dasbor keuangan pribadi yang membaca mutasi rekening dan e-statement bank (PDF atau
@@ -169,17 +172,12 @@ requests, amounts in whole sen, and every import still proves itself with its ba
 
 ### Next
 
-1. **Pending entries.** Note a card or bank purchase before its statement arrives. A pending entry counts
-   in totals and the forecast like any other, but it is never part of an import or its balance check.
-   When a statement row matches it (same account, same amount, a date a few days apart at most), the
-   statement row takes its place and keeps its category and note. A pending entry that no statement shows
-   after its period has closed is listed for review, never dropped: keep it, change it or delete it.
-2. **E-wallet statements.** Read e-wallet exports, so top-ups stop showing as "E-wallets not imported" and
+1. **E-wallet statements.** Read e-wallet exports, so top-ups stop showing as "E-wallets not imported" and
    the real spending shows. A built-in layout needs one sample statement; tests use made-up rows in its
    layout.
-3. **Card due dates and minimum payments**, read from the card statement instead of typed, and shown in
+2. **Card due dates and minimum payments**, read from the card statement instead of typed, and shown in
    Forecast. The interest rate too, when the statement prints it.
-4. **Running it on a small server** over Tailscale, to use it from a phone. The steps in
+3. **Running it on a small server** over Tailscale, to use it from a phone. The steps in
    [docs/deploy.md](docs/deploy.md) have not been tried. The bank data then lives on that server's disk,
    so the disk must be encrypted.
 

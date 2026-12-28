@@ -189,7 +189,7 @@ function Shell({ signedOut }: { signedOut: () => void }) {
               {(close) => (
                 <>
                   <Button kind="ghost" icon="import" onClick={() => (close(), go('import'))}>Import a statement</Button>
-                  <Button kind="ghost" icon="plus" onClick={() => (close(), setOpen('entry'))}>Add cash or another entry</Button>
+                  <Button kind="ghost" icon="plus" onClick={() => (close(), setOpen('entry'))}>Add an entry by hand</Button>
                 </>
               )}
             </Menu>

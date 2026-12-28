@@ -1,7 +1,7 @@
 import { addDays, addMonths, diffDays, type ISODate } from '../../shared/dates.ts';
 import type { Recurring, RecurringGroup, RecurringReply } from '../../shared/api.ts';
 import { mulDiv, sum } from '../../shared/money.ts';
-import { all, type Db } from '../db.ts';
+import { all, provisional, type Db } from '../db.ts';
 
 const CADENCES = [
   { name: 'weekly', min: 6, max: 8, need: 4, perYear: 52 },
@@ -22,7 +22,7 @@ export const step = (d: ISODate, cadence: Recurring['cadence'], day?: number): I
 const late = (max: number) => Math.ceil(max * 0.35);
 
 /** The last day each account has data for. */
-const dataEnds = (db: Db) => new Map(all<{ account_id: number; d: string }>(db, 'SELECT account_id, MAX(date) d FROM transactions GROUP BY account_id').map((r) => [r.account_id, r.d]));
+const dataEnds = (db: Db) => new Map(all<{ account_id: number; d: string }>(db, `SELECT account_id, COALESCE(MAX(IIF(${provisional()}, NULL, date)), MAX(date)) d FROM transactions t GROUP BY account_id`).map((r) => [r.account_id, r.d]));
 
 /** `account_id` is where the latest charge was paid; `ids` are the transactions it was found in. */
 export interface FoundRecurring extends Recurring { account_id: number; ids: number[] }

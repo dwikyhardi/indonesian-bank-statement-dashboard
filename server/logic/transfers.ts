@@ -151,16 +151,20 @@ function moveCash(db: Db) {
   // Not when the user gave the withdrawal a category or split it, paired it with another account, or said that it is spending.
   const wanted = cash ? all<{ id: number; date: string; time: string | null; amount: number; name: string }>(db,
     `SELECT t.id, t.date, t.time, t.amount, a.name FROM transactions t JOIN accounts a ON a.id = t.account_id
-     WHERE t.hint = 'cash' AND t.entered = 0 AND t.cash_from IS NULL AND t.account_id <> ? AND t.date >= ?
+     WHERE t.hint = 'cash' AND t.cash_from IS NULL AND t.account_id <> ? AND t.date >= ?
        AND t.own_category IS NULL AND NOT EXISTS (SELECT 1 FROM parts p WHERE p.transaction_id = t.id)
        AND NOT EXISTS (SELECT 1 FROM transfers x LEFT JOIN transactions o ON o.id = IIF(x.out_id = t.id, x.in_id, x.out_id)
          WHERE t.id IN (x.out_id, x.in_id) AND (x.status = 'rejected' AND x.reason = ? OR x.status = 'confirmed' AND o.id IS NOT NULL AND o.cash_from IS NULL))`, cash.id, since!, NOT_CASH) : [];
-  const keep = new Set(wanted.map((w) => w.id));
+  const keep = new Map(wanted.map((w) => [w.id, w]));
   const have = new Map<number, number>();
   const gone: number[] = [];
-  for (const m of all<{ id: number; cash_from: number; account_id: number }>(db, 'SELECT id, cash_from, account_id FROM transactions WHERE cash_from IS NOT NULL')) {
-    if (keep.has(m.cash_from) && m.account_id === cash?.id) have.set(m.cash_from, m.id);
-    else gone.push(m.id);
+  for (const m of all<{ id: number; cash_from: number; account_id: number; amount: number }>(db, 'SELECT id, cash_from, account_id, amount FROM transactions WHERE cash_from IS NOT NULL')) {
+    const w = keep.get(m.cash_from);
+    if (w && m.account_id === cash?.id && w.amount < 0 === m.amount > 0) {
+      have.set(w.id, m.id);
+      // A typed withdrawal can change, and a statement can give it another day or amount.
+      run(db, 'UPDATE transactions SET date = ?, time = ?, amount = ? WHERE id = ?', w.date, w.time, -w.amount, m.id);
+    } else gone.push(m.id);
   }
   // What the user confirmed stays with the withdrawal; deleting the cash first would take the decision along.
   for (const side of ['out_id', 'in_id']) run(db, `UPDATE transfers SET ${side} = NULL WHERE ${side} IN (SELECT value FROM json_each(?))`, JSON.stringify(gone));

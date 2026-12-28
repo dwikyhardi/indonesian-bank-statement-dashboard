@@ -14,7 +14,8 @@ import { csvGrid, MAX_FILE_BYTES, openFile, parseStatement, type Overrides, type
 import { lineText } from './import/pdf.ts';
 import { describeLayout } from './import/report.ts';
 import { scanState } from './import/statement.ts';
-import { ImportError, type Mapping, type Statement, type StatementRow } from './import/types.ts';
+import { typedEntries } from './import/typed.ts';
+import { ImportError, type Mapping, type Statement, type StatementRow, type TypedChoice } from './import/types.ts';
 import { listAccounts, netWorth } from './logic/balances.ts';
 import { comparePlans, minimum } from './logic/debt.ts';
 import { buildFlow, flowTransactions } from './logic/flow.ts';
@@ -404,9 +405,11 @@ const routes: Routes = {
     const w = waiting(c.mode, c.b.id);
     const { statement, mapping, accountId } = readWaiting(c, w);
     const rows = plan(c.db, accountId, statement);
+    const typed = typedEntries(c.db, accountId, statement, rows);
+    const matched = new Set(typed.map((e) => e.row));
     const grid = mapping.kind === 'csv' ? csvGrid(w.file, mapping.csv!) : null;
     return {
-      ...statement, scan: w.file.text?.scanned ? scanState(statement.reconciliation) : null, rows: rows.map((r, i) => ({ ...r, i })).filter((r, i) => i < 3000 || r.status === 'possible'), skipped: statement.skipped.slice(0, 500),
+      ...statement, scan: w.file.text?.scanned ? scanState(statement.reconciliation) : null, rows: rows.map((r, i) => ({ ...r, i })).filter((r, i) => i < 3000 || r.status === 'possible' || matched.has(i)), typed, skipped: statement.skipped.slice(0, 500),
       grid: grid && grid.slice(0, Math.max(14, mapping.csv!.headerRow + 9)).map((r) => r.slice(0, 40).map((x) => x.slice(0, 120))), gridRows: grid?.length ?? 0,
       page: mapping.kind === 'pdf' && !w.file.format ? pageOf(w.file, Number(c.b.page) || 1) : null,
     };
@@ -418,6 +421,8 @@ const routes: Routes = {
     if (scan && !scan.ready) throw new ImportError('scan-unchecked', `This was read from a scan and cannot be saved yet. ${scan.reason}`);
     const choices: Record<number, 'add' | 'skip'> = {};
     for (const [k, v] of Object.entries((c.b.choices ?? {}) as Body)) choices[int(k, 'Row')] = oneOf(v, ['add', 'skip'] as const, 'Choice');
+    const typed: Record<number, TypedChoice> = {};
+    for (const [k, v] of Object.entries((c.b.typed ?? {}) as Body)) typed[int(k, 'Entry')] = typeof v === 'number' ? int(v, 'Row') : oneOf(v, ['delete', 'wait'] as const, 'Choice');
     const saveAs = !w.file.format && typeof c.b.saveAs === 'string' && c.b.saveAs.trim() ? c.b.saveAs.trim().slice(0, 60) : null;
     let id = accountId;
     const made = id === null;
@@ -427,7 +432,7 @@ const routes: Routes = {
         w.file.format?.institution ?? (typeof n?.institution === 'string' ? n.institution.trim().slice(0, 60) : ''), oneOf(n?.type, TYPES, 'Account type'), statement.last4).lastInsertRowid);
     }
     try {
-      const out = commitImport(c.db, { accountId: id, layout: w.file.format?.id ?? saveAs ?? (mapping.kind === 'csv' ? 'CSV file' : 'PDF file'), kind: scan ? 'scan' : mapping.kind, fileHash: w.hash, statement, choices });
+      const out = commitImport(c.db, { accountId: id, layout: w.file.format?.id ?? saveAs ?? (mapping.kind === 'csv' ? 'CSV file' : 'PDF file'), kind: scan ? 'scan' : mapping.kind, fileHash: w.hash, statement, choices, typed });
       if (saveAs) {
         const signature = signatureOf(mapping, w.file.lines, mapping.kind === 'csv' ? csvGrid(w.file, mapping.csv!) : []);
         run(c.db, 'DELETE FROM mappings WHERE name = ? AND kind = ?', saveAs, mapping.kind);
