@@ -1,6 +1,7 @@
 // Every button, box, toggle and fold of the app, so each has one shape. Pages use these and no raw
 // <input>, <select>, <details> or <button>; tests/controls.test.ts checks that. Sizes are tokens in styles.css.
-import { useEffect, useId, useRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ChangeEvent, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { groupInput } from '../../shared/money.ts';
 
 const ICONS = {
   flow: 'M3 6c9 0 9 5 18 5M3 13c9 0 9 5 18 5', list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01', bars: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
@@ -40,7 +41,23 @@ export const Field = ({ label, hint, wide, children }: { label: string; hint?: R
 export const Input = ({ before, after, className = '', ...rest }: InputHTMLAttributes<HTMLInputElement> & { before?: ReactNode; after?: ReactNode }) => (
   <span className={`control ${className}`}>{before && <span className="sign lead">{before}</span>}{after && <span className="sign tail">{after}</span>}<input {...rest} data-focus={rest.autoFocus || undefined} /></span>
 );
-export const MoneyInput = (props: InputHTMLAttributes<HTMLInputElement>) => <Input before="Rp" inputMode="decimal" autoComplete="off" {...props} />;
+/** An amount in rupiah, with its dots put in while it is typed. */
+export function MoneyInput({ onChange, ...rest }: InputHTMLAttributes<HTMLInputElement> & { before?: ReactNode }) {
+  const change = (e: ChangeEvent<HTMLInputElement>) => {
+    const box = e.target, text = box.value, { inputType = '', data = null } = e.nativeEvent as InputEvent;
+    const next = groupInput(text, String(rest.value ?? ''), inputType.startsWith('delete') || (data !== null && !data.includes('.')));
+    if (next !== text) {
+      // The cursor stays behind the same digit. Deleting forwards steps over a dot, or it would stop there.
+      let digits = text.slice(0, box.selectionStart ?? text.length).replaceAll('.', '').length, at = 0;
+      while (digits > 0) if (next[at++] !== '.') digits--;
+      if (inputType === 'deleteContentForward' && next[at] === '.') at++;
+      box.value = next;
+      box.setSelectionRange(at, at);
+    }
+    onChange?.(e);
+  };
+  return <Input before="Rp" inputMode="decimal" autoComplete="off" {...rest} onChange={change} />;
+}
 /** `options` come as [value, name] pairs; `children` adds groups below them. */
 export function Select<T extends string>({ options = [], value, onChange, children, className = '', ...rest }: Omit<SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'onChange'> & {
   options?: readonly (readonly [T, string])[]; value?: T; onChange?: (v: T) => void;

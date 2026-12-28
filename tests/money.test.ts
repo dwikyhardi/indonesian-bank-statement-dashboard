@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addMonths, isISO, parseDate, todayJakarta } from '../shared/dates.ts';
-import { formatIDR, mulDiv, parseAmount, parseInput, sum } from '../shared/money.ts';
+import { formatIDR, groupInput, mulDiv, parseAmount, parseInput, sum } from '../shared/money.ts';
 
 test('amounts parse exactly in both number styles', () => {
   const v = (t: string, d: '.' | ',') => parseAmount(t, d)?.value ?? null;
@@ -79,4 +79,21 @@ test('a long run of spaces does not freeze the app', () => {
   assert.equal(parseAmount(`1${' '.repeat(300_000)}x`, ','), null);
   assert.ok(performance.now() - start < 1000);
   assert.deepEqual([parseAmount('1.234 CR', ',')!.mark, parseAmount('1.234,50DB', ',')!.mark], ['in', 'out']);
+});
+
+test('dots are put in while an amount is typed, and one the user typed is never moved', () => {
+  /** Types the keys one after the other; "<" takes the last sign away. */
+  const type = (keys: string, box = '') => [...keys].reduce((b, k) => (k === '<' ? groupInput(b.slice(0, -1), b, true) : groupInput(b + k, b, k !== '.')), box);
+  assert.equal(type('1500000'), '1.500.000');
+  assert.equal(type('1500000<'), '150.000');
+  assert.equal(type('1500000<<<<<<<'), '');
+  assert.equal(type('1500000,50'), '1.500.000,50');
+  assert.equal(type('-1500000'), '-1.500.000');
+  assert.equal(type('1.500.000'), '1.500.000', 'typed with its dots');
+  assert.equal(type('25.0000'), '250.000');
+  // A decimal point is refused, as before, and not read as a hundred times more.
+  for (const keys of ['1500.50', '1500.5', '25.00']) assert.equal(parseInput(type(keys)), null, keys);
+  // Pasted over an amount that is there already.
+  assert.equal(groupInput('1500000', '25.000', false), '1.500.000');
+  for (const text of ['1.500.50', '1500.50', '1,500,000.00', '25.000', 'Rp25.000']) assert.equal(groupInput(text, '1.500.000', false), text);
 });

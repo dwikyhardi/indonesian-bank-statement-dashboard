@@ -785,8 +785,8 @@ function ScanRows({ list, shown, end, seen, broken, onChange, onJump }: { list: 
                 <Input className="d" type="date" aria-label={`Row ${n}, date`} value={r.date} onChange={(e) => set(i, { date: e.target.value })} />
                 <Input className="t" aria-label={`Row ${n}, description`} value={r.description} onChange={(e) => set(i, { description: e.target.value })} />
                 <Select className="o" aria-label={`Row ${n}, direction`} value={r.out ? 'out' : 'in'} onChange={(way) => set(i, { out: way === 'out' })} options={[['out', 'Out'], ['in', 'In']]} />
-                <Input className="a num" inputMode="decimal" aria-label={`Row ${n}, amount`} placeholder="Amount" aria-invalid={!parseInput(r.amount)} value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} />
-                <Input className="b num" aria-label={`Row ${n}, balance`} placeholder="Balance" aria-invalid={!!r.balance.trim() && parseInput(r.balance) === null} value={r.balance} onChange={(e) => set(i, { balance: e.target.value })} />
+                <MoneyInput before={null} className="a num" aria-label={`Row ${n}, amount`} placeholder="Amount" aria-invalid={!parseInput(r.amount)} value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} />
+                <MoneyInput before={null} inputMode="text" className="b num" aria-label={`Row ${n}, balance`} placeholder="Balance" aria-invalid={!!r.balance.trim() && parseInput(r.balance) === null} value={r.balance} onChange={(e) => set(i, { balance: e.target.value })} />
                 <span className="x"><Button kind="ghost" icon="plus" aria-label={`Add a row below row ${n}`} title="Add a row below" onClick={() => addAfter(i)} /><Button kind="ghost" icon="trash" aria-label={`Delete row ${n}`} title="Delete this row" onClick={() => onChange(list.toSpliced(i, 1))} /></span>
                 {(i === broken || s?.unsure || (s && s.status !== 'new')) && (
                   <span className="s">

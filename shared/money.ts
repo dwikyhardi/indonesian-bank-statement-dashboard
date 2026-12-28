@@ -103,3 +103,15 @@ export function formatShort(sen: Sen): string {
 export function parseInput(text: string): Sen | null {
   return parseAmount(text, ',')?.value ?? null;
 }
+
+/**
+ * Puts the dots in an amount while it is typed. `ours`: this edit brought no dot of its own, so the dots in `text` are
+ * the ones put there before. A dot the user typed or pasted stays as it is: in "1500.50" it is a decimal point, and
+ * moving it would make the amount a hundred times larger. `parseInput` refuses such a text.
+ */
+export function groupInput(text: string, before: string, ours: boolean): string {
+  const m = /^([-\u2212]?)([\d.]*)(,\d*)?$/.exec(text);
+  if (!m) return text;
+  const placed = ours && /^[-\u2212]?(\d{1,3}(\.\d{3})*)?(,\d*)?$/.test(before);
+  return m[2]!.includes('.') && !placed ? text : m[1]! + group(m[2]!.replaceAll('.', '')) + (m[3] ?? '');
+}
