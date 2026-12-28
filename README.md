@@ -73,9 +73,9 @@ demo does not accept your own statements.
 You can import the same or an overlapping statement again: transactions that are already there are
 not added twice. An import can be taken back later.
 
-These layouts are recognised on their own: BCA account (PDF), blu by BCA Digital (PDF and CSV), CIMB
-Niaga account (PDF), CIMB Niaga credit card (PDF) and BRI credit card (PDF). For any other bank, say
-which column is which; the app can remember that layout for next time.
+These layouts are recognised on their own: BCA account (PDF), BCA credit card (PDF), blu by BCA Digital
+(PDF and CSV), CIMB Niaga account (PDF), CIMB Niaga credit card (PDF) and BRI credit card (PDF). For any
+other bank, say which column is which; the app can remember that layout for next time.
 
 ### Scanned statements
 

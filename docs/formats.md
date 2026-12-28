@@ -13,6 +13,7 @@ A statement only counts as checked when opening balance + all rows = closing bal
 | blu by BCA Digital, CSV | day first, with year | `9999.99` | a minus sign |
 | blu by BCA Digital, PDF | `99 Mmm 9999`, time below | `9.999.999,99` | a minus sign and a space before the amount |
 | BCA account, PDF | `99/99`, no year | `9,999,999.99` | `DB` in its own column; no mark means money in |
+| BCA credit card, PDF | `99-MMM` twice, no year | `9.999.999` | no mark; `CR` means a payment or refund |
 | CIMB Niaga account, PDF | `99 Mmm 9999`, time below | `9,999,999.99` | the Debit column |
 | CIMB Niaga credit card, PDF | `99/99` twice, no year | `9,999,999.99` | no mark; `CR` means a payment or refund |
 | BRI credit card, PDF | `99-99-9999` twice | `9.999.999` | no mark; `CR` right after the amount means a payment or refund |
@@ -35,6 +36,14 @@ A statement only counts as checked when opening balance + all rows = closing bal
 - The balance is printed only on some rows, so a check can span several rows.
 - A block at the end repeats `SALDO AWAL :` and gives `SALDO AKHIR :`.
 - `Bersambung ke halaman berikut` and the repeated page heading are not part of any transaction.
+
+### BCA credit card
+
+- The first date is the transaction, the second the posting. The app uses the first.
+- The year comes from `TANGGAL REKENING : 99 MMMM 9999`.
+- `TAGIHAN SEBELUMNYA`, in the box at the foot of page 1, is the opening and `TAGIHAN BARU` the closing
+  balance, both money you owe.
+- `SUBTOTAL TRANSAKSI`, `SUBTOTAL` and `TOTAL` have no date and are not transactions.
 
 ### CIMB Niaga account
 
@@ -79,8 +88,8 @@ no picture is written to disk.
 - Each page is drawn at 300 dpi, its paper evened out to white, and read twice: once as loose text and
   once as one column. The more confident reading wins. If the two disagree on a digit, the row is marked.
 - Tilt up to about 2.5 degrees and a shifted or slightly scaled page are corrected. Built-in layouts use
-  the table's heading words for that. The BRI card has no heading words to go by, so a shifted scan of it
-  can fail and must then be corrected by hand.
+  the table's heading words for that. The BRI card has no heading words to go by, and the BCA card has too
+  few on one line, so a shifted scan of either can fail and must then be corrected by hand.
 - A scan can be saved only when both balances are known, the rows add up exactly and every printed running
   balance agrees. The server enforces this, not only the page.
 

@@ -182,6 +182,31 @@ export const FORMATS: Format[] = [
     },
   },
   {
+    id: 'bca-card-pdf',
+    label: 'BCA credit card, PDF',
+    institution: 'BCA',
+    accountType: 'credit',
+    mapping: {
+      kind: 'pdf',
+      pdf: { edges: [0, 125, 185, 460, 524, 595], merge: false, maxGap: 0 },
+      columns: { date: 0, description: [2], amount: 3, type: 4 },
+      dateOrder: 'DM',
+      decimal: ',',
+      unsigned: 'out',
+    },
+    detect: (t) => /REKENING KARTU KREDIT/.test(t) && /NOMOR CUSTOMER/.test(t) && /TAGIHAN SEBELUMNYA/.test(t),
+    summary({ lines }) {
+      return {
+        periodStart: null,
+        periodEnd: parseDate(find(lines, /TANGGAL REKENING\s*:?\s*(\d{1,2} [A-Z]{3,9} \d{4})/)?.[1] ?? '', 'DMY')?.date ?? null,
+        // The box at the foot holds the totals of the whole statement, so it goes first.
+        opening: neg(amountAt(lines, /TAGIHAN SEBELUMNYA/, ',', true) ?? amountAt(lines, /SALDO SEBELUMNYA/, ',', true)),
+        closing: neg(amountAt(lines, /TAGIHAN BARU/, ',', true)),
+        last4: lastFour(find(lines, /\b(\d{4}-\d{2}XX-XXXX-\d{4})\b/)?.[1]),
+      };
+    },
+  },
+  {
     id: 'cimb-account-pdf',
     label: 'CIMB Niaga account statement, PDF',
     institution: 'CIMB Niaga',

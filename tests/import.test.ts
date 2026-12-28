@@ -91,6 +91,29 @@ test('CIMB Niaga card layout: charges, CR payments, subtotals and a December row
   assert.deepEqual([s.reconciliation.status, s.reconciliation.opening, s.reconciliation.closing], ['ok', -100000000, -5000000]);
 });
 
+test('BCA card layout: whole rupiah, a refund, a payment, subtotals and December rows in January', () => {
+  const s = read(page(1, [
+    [111, [390, 155, 'REKENING KARTU KREDIT']], [131, [59, 105, 'ORANG CONTOH'], [305, 70, 'NOMOR CUSTOMER'], [429, 2, ':'], [436, 32, '00000006']],
+    [142, [305, 73, 'TANGGAL REKENING'], [429, 2, ':'], [436, 62, '05 JANUARI 2026']], [152, [305, 87, 'TANGGAL JATUH TEMPO'], [429, 2, ':'], [436, 59, '21 JANUARI 2026']],
+    [163, [305, 53, 'TAGIHAN BARU'], [429, 2, ':'], [436, 40, 'RP 1.140.000']], [173, [305, 83, 'PEMBAYARAN MINIMUM'], [429, 2, ':'], [436, 37, 'RP 57.000']],
+    [213, [103, 41, 'TANGGAL']], [220, [284, 57, 'KETERANGAN'], [460, 53, 'JUMLAH (RP)']], [228, [65, 47, 'TRANSAKSI'], [133, 52, 'PEMBUKUAN']],
+    [268, [55, 216, '% SUKU BUNGA PEMBELANJAAN (bln/thn) 1,00/12,00']], [304, [55, 87, 'SALDO SEBELUMNYA'], [490, 30, '300.000']],
+    [316, [75, 96, '0000-00XX-XXXX-0006'], [197, 105, 'ORANG CONTOH']],
+    [328, [75, 31, '10-DES'], [142, 31, '11-DES'], [197, 60, 'TOKO CONTOH'], [267, 53, 'JAKARTA'], [327, 10, 'ID'], [477, 43, '1.100.000']],
+    [340, [75, 31, '30-DES'], [142, 31, '02-JAN'], [197, 60, 'KEDAI CONTOH'], [267, 53, 'BANDUNG'], [327, 10, 'ID'], [491, 29, '65.000']],
+    [352, [75, 30, '03-JAN'], [143, 30, '03-JAN'], [197, 60, 'TOKO CONTOH'], [267, 53, 'JAKARTA'], [327, 10, 'ID'], [491, 29, '25.000'], [527, 12, 'CR']],
+    [369, [55, 93, 'SUBTOTAL TRANSAKSI'], [477, 43, '1.140.000']], [381, [75, 31, '12-DES'], [142, 31, '12-DES'], [197, 94, 'PEMBAYARAN - CONTOH'], [490, 30, '300.000'], [527, 12, 'CR']],
+    [393, [55, 44, 'SUBTOTAL'], [477, 43, '1.140.000']], [417, [55, 27, 'TOTAL'], [477, 43, '1.140.000']],
+    [689.7, [369, 55, 'BIAYA ADM &']], [694.7, [57, 90, 'TAGIHAN SEBELUMNYA'], [163, 75, 'PEMBAYARAN/CR'], [265, 68, 'PEMBELANJAAN'], [464, 63, 'TAGIHAN BARU']], [700.2, [382, 30, 'BUNGA']],
+    [715.3, [89, 26, '300.000'], [188, 26, '325.000'], [281, 37, '1.165.000'], [395, 5, '0'], [477, 37, '1.140.000']],
+  ]));
+  assert.equal(s.format, 'bca-card-pdf');
+  assert.deepEqual(s.rows.map((r) => [r.date, r.amount]), [['2025-12-10', -110000000], ['2025-12-30', -6500000], ['2026-01-03', 2500000], ['2025-12-12', 30000000]]);
+  assert.equal(s.rows[0]!.description, 'TOKO CONTOH JAKARTA ID');
+  assert.deepEqual([s.reconciliation.status, s.reconciliation.opening, s.reconciliation.closing], ['ok', -30000000, -114000000]);
+  assert.deepEqual([s.periodEnd, s.last4], ['2026-01-05', '0006']);
+});
+
 test('BRI card layout: whole rupiah with dots, CR stuck to the number', () => {
   const s = read(page(3, [
     [144, [67, 57, '0000-00XX0005'], [156, 30, '20-03-2026'], [238, 30, '05-04-2026']], [210, [300, 60, 'BRI Kartu Kredit']], [342, [179, 64, 'Tagihan Bulan Lalu'], [416, 35, '400.000']],
