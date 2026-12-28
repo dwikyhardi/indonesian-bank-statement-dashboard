@@ -28,12 +28,13 @@ const late = (max: number) => Math.ceil(max * 0.35);
 /** The last day each account has data for. */
 const dataEnds = (db: Db) => new Map(all<{ account_id: number; d: string }>(db, `SELECT account_id, COALESCE(MAX(IIF(${provisional()}, NULL, date)), MAX(date)) d FROM transactions t GROUP BY account_id`).map((r) => [r.account_id, r.d]));
 
-/** `account_id` is where the latest charge was paid; `ids` are the transactions it was found in. */
-export interface FoundRecurring extends Recurring { account_id: number; ids: number[] }
+/** `ids` are the transactions it was found in. */
+export interface FoundRecurring extends Recurring { ids: number[] }
 
 /**
  * Payments that come back at a steady pace. Instalments are left out: they end on their own.
- * The search works per merchant and, when one merchant bills several things, per similar amount.
+ * The search works per merchant and, when one merchant bills several things, per similar amount. What has no
+ * pace then is searched per account.
  */
 export function findRecurring(db: Db): FoundRecurring[] {
   // A split payment is sorted into subscriptions or bills by its largest part.
@@ -52,8 +53,13 @@ export function findRecurring(db: Db): FoundRecurring[] {
   const out: FoundRecurring[] = [];
   for (const [k, list] of groups) {
     const direction = k.endsWith('|in') ? 'in' : 'out';
-    const whole = pace(list);
-    const found = whole ? [whole] : [...bySimilarAmount(list)].map(pace).filter((p) => p !== null);
+    const found = search(list);
+    // Two people can pay for the same thing, each from an account of their own. Together those charges have no pace.
+    // Only what is left is searched again, so a payment that moved to another account stays one.
+    // Fewer charges fall into a pace by chance more easily, so it takes one more than usual.
+    const taken = new Set(found.flatMap((f) => f.list));
+    const left = list.filter((r) => !taken.has(r));
+    for (const own of Map.groupBy(left, (r) => r.account_id).values()) if (own.length < left.length) found.push(...search(own).filter((f) => f.list.length > f.cadence.need));
     // The user's mark counts for the merchant, so for every entry found there.
     const verdict = marks.get(k) ?? null;
     if (!found.length && verdict === 'yes') found.push({ list, cadence: CADENCES[1] });
@@ -101,6 +107,11 @@ function pace<T extends { date: string; amount: number }>(list: T[]): { list: T[
     if (fit * 100 >= gaps.length * 75 && near * 100 >= amounts.length * 70) return { list, cadence: c };
   }
   return null;
+}
+
+function search<T extends { date: string; amount: number }>(list: T[]) {
+  const whole = pace(list);
+  return whole ? [whole] : [...bySimilarAmount(list)].map(pace).filter((p) => p !== null);
 }
 
 function* bySimilarAmount<T extends { amount: number }>(list: T[]): Generator<T[]> {

@@ -170,6 +170,44 @@ test('two subscriptions at one merchant are both found, and share the mark', () 
   assert.equal(forecast(db, '2026-05-01')!.events.length, 0);
 });
 
+test('the same subscription paid from two accounts is found for each', () => {
+  for (const day of ['05', '20']) {
+    const db = memory();
+    const his = addAccount(db, 'His'), hers = addAccount(db, 'Hers');
+    const price = (i: number) => (i < 3 ? -153_000 : -186_000);
+    put(db, his, statement([...months(4, (m, i) => [[`${m}-05`, 'NETFLIX.COM', price(i)]]), ['2026-04-30', 'X', -90]], 10_000_000, 9_354_910));
+    put(db, hers, statement([...months(4, (m, i) => [[`${m}-${day}`, 'NETFLIX.COM', price(i)]]), ['2026-04-30', 'X', -90]], 10_000_000, 9_354_910));
+    const found = findRecurring(db).sort((x, y) => x.account_id - y.account_id);
+    assert.deepEqual(found.map((r) => [r.account_id, r.cadence, r.amount / 100, r.count, r.change / 100]), [[his, 'monthly', 153_000, 4, 33_000], [hers, 'monthly', 153_000, 4, 33_000]]);
+    assert.deepEqual(shown(forecast(db, '2026-05-01'), 'recurring'), []);
+    assert.deepEqual(forecast(db, '2026-05-01')!.events.filter((e) => e.date < '2026-06-01').map((e) => e.date), ['2026-05-05', `2026-05-${day}`]);
+  }
+});
+
+test('a few visits from two accounts that happen to be a month apart are not a subscription', () => {
+  const db = memory();
+  put(db, addAccount(db, 'A'), statement(months(3, (m) => [[`${m}-05`, 'TOKO REKAAN', -50_000]])));
+  put(db, addAccount(db, 'B'), statement([['2026-01-20', 'TOKO REKAAN', -50_000], ['2026-02-11', 'TOKO REKAAN', -50_000], ['2026-03-28', 'TOKO REKAAN', -50_000]]));
+  assert.deepEqual(findRecurring(db), []);
+});
+
+test('one more plan at the same merchant does not hide the one that two accounts share', () => {
+  const db = memory();
+  const his = addAccount(db, 'His'), hers = addAccount(db, 'Hers');
+  put(db, his, statement(months(4, (m) => [[`${m}-05`, 'APPLE.COM/BILL', -59_000], [`${m}-18`, 'APPLE.COM/BILL', -169_000]])));
+  put(db, hers, statement(months(4, (m) => [[`${m}-11`, 'APPLE.COM/BILL', -59_000]])));
+  assert.deepEqual(findRecurring(db).map((r) => [r.account_id, r.amount / 100]).sort(), [[his, 169_000], [his, 59_000], [hers, 59_000]]);
+});
+
+test('a subscription that moved to another account stays one', () => {
+  const db = memory();
+  const a = addAccount(db, 'A'), b = addAccount(db, 'B');
+  const all = months(6, (m) => [[`${m}-09`, 'NETFLIX.COM', -186_000]]);
+  put(db, a, statement(all.slice(0, 3)));
+  put(db, b, statement(all.slice(3)));
+  assert.deepEqual(findRecurring(db).map((r) => [r.account_id, r.count, r.active]), [[b, 6, true]]);
+});
+
 test('forecast: one steady payment does not hide other spending at the same merchant', () => {
   const db = memory();
   const a = addAccount(db, 'A');

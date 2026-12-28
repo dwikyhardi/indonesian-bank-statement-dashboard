@@ -33,6 +33,8 @@ const HELP = (
     <p>Once a cash account is set up, ATM withdrawals from its start day move into it and stop counting as spending. What you add there counts instead.</p>
     <p>Check balance compares the balance you see with the one the app expects. In an account without statements, such as cash, it can add the difference as one entry.</p>
     <p>To count a withdrawal as spending after all, open it and choose Not my own transfer.</p>
+    <h3>Transfers between two people</h3>
+    <p>Money between your account and that of your partner carries two different names, so the first transfer waits under Transfers. Once you confirm it, later ones between the same two accounts and names are left out of income and spending by themselves. If one of them is something else, choose Not a transfer.</p>
     <h3>In and out</h3>
     <p>These add up the rows below, without transfers between your own accounts. A refund counts as money in here, while the Overview takes it off your spending, so the two can differ.</p>
     <h3>Loan payments and subscriptions</h3>

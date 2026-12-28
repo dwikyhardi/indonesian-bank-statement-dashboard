@@ -16,6 +16,10 @@ const COMMON = new Set(
    BAYAR MAKAN MINUM SIANG MALAM KOPI JAJAN BELANJA BELI TITIP GANTI PATUNGAN ARISAN PINJAM PINJAMAN HUTANG UTANG CICILAN ANGSURAN SEWA KOST LISTRIK PULSA BULANAN TABUNGAN NABUNG DARURAT UNTUK BUAT TERIMA KASIH`.split(/\s+/));
 
 const words = (s: string) => new Set((s.toUpperCase().match(/[A-Z]{4,}/g) ?? []).filter((w) => !COMMON.has(w)));
+/** Keys that name no one. */
+const NOBODY = new Set(['TRANSFER', 'UNKNOWN', 'CASH DEPOSIT', 'CASH WITHDRAWAL']);
+/** Whole words only, so ANI is not found in DANI. */
+const phrase = (s: string) => ` ${s.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim()} `;
 const CAN_SEND = new Set(['transfer', 'card-payment', 'wallet', 'cash', null]);
 const CAN_RECEIVE = new Set(['transfer', 'card-payment', 'cash', 'refund', null]);
 /** Says by itself that it is a top-up or a card payment, so it never counts, with or without its other side. */
@@ -50,6 +54,17 @@ export function matchTransfers(db: Db): void {
   // The name comes first in what the bank prints about the other side. Words further on can be a note.
   const sameParty = (a: Leg, b: Leg) => text.get(b.id)!.has(name.get(a.id)!) || text.get(a.id)!.has(name.get(b.id)!);
 
+  // Two people never share a name, so between them the user's own answer is the proof: a confirmed pair vouches for
+  // later ones between the same accounts, in both directions, when each side names the same person again.
+  const agreed = Map.groupBy(all<{ a: number; a_key: string; b: number; b_key: string }>(db,
+    `WITH pair AS (SELECT o.account_id a, o.merchant_key a_key, i.account_id b, i.merchant_key b_key
+       FROM transfers x JOIN transactions o ON o.id = x.out_id JOIN transactions i ON i.id = x.in_id WHERE x.status = 'confirmed' AND x.kind = 'own')
+     SELECT * FROM pair UNION SELECT b, b_key, a, a_key FROM pair`)
+    .filter((p) => [p.a_key, p.b_key].every((k) => words(k).size && !NOBODY.has(k))), (p) => `${p.a}>${p.b}`);
+  // A note can stand before or after the name, so the name is looked for in the whole text.
+  const says = (l: Leg, key: string) => phrase(`${l.description} ${l.merchant_key}`).includes(phrase(key));
+  const vouched = (out: Leg, into: Leg) => !!agreed.get(`${out.account_id}>${into.account_id}`)?.some((p) => says(out, p.a_key) && says(into, p.b_key));
+
   interface Candidate { out: Leg; in: Leg; rank: number; distance: number; kind: 'own' | 'card' | 'wallet'; reason: string }
   const found: Candidate[] = [];
   for (const out of legs) {
@@ -80,6 +95,9 @@ export function matchTransfers(db: Db): void {
       else if (named) {
         rank = exact && near && into.hint !== 'refund' ? 0 : 3;
         reason = 'Same amount, and both entries name the same person';
+      } else if (exact && near && into.hint !== 'refund' && vouched(out, into)) {
+        rank = 1;
+        reason = 'Same amount, and you confirmed a transfer between these two before';
       } else {
         rank = both && exact ? 3 : 5;
         reason = 'Same amount around the same day';
@@ -93,6 +111,7 @@ export function matchTransfers(db: Db): void {
   found.sort((a, b) => a.rank - b.rank || a.distance - b.distance || a.out.id - b.out.id || a.in.id - b.in.id);
 
   const add = db.prepare('INSERT INTO transfers (out_id, in_id, status, kind, reason) VALUES (?, ?, ?, ?, ?)');
+  let joined = false;
   const used = new Set<number>();
   const settled = new Set<number>(); // sides of a pair that is applied
   const ownNames = new Set(all<{ k: string }>(db,
@@ -106,6 +125,7 @@ export function matchTransfers(db: Db): void {
       // The other side of a transfer the user already confirmed has now been imported.
       if (!strong || (half.has(c.out.id) && half.has(c.in.id))) continue;
       run(db, 'UPDATE transfers SET out_id = ?, in_id = ?, kind = ?, reason = ? WHERE id = ?', c.out.id, c.in.id, c.kind, c.reason, known);
+      joined = true;
       half.delete(c.out.id);
       half.delete(c.in.id);
     } else add.run(c.out.id, c.in.id, strong ? 'auto' : 'suggested', c.kind, c.reason);
@@ -113,7 +133,9 @@ export function matchTransfers(db: Db): void {
     if (strong) settled.add(c.out.id).add(c.in.id);
     if (strong && c.kind === 'own') for (const l of [c.out, c.in]) if (words(l.merchant_key).size) ownNames.add(l.merchant_key);
   }
-  for (const k of ['TRANSFER', 'UNKNOWN', 'CASH DEPOSIT', 'CASH WITHDRAWAL']) ownNames.delete(k);
+  // A pair completed just now vouches for others too. It has both sides from here on, so this ends.
+  if (joined) return matchTransfers(db);
+  for (const k of NOBODY) ownNames.delete(k);
 
   // One-sided: the other account is not imported, but this is still not income or spending.
   // "Not a transfer" was said about both halves of a pair, so neither half comes back here alone. Only

@@ -29,7 +29,7 @@ export function WhatChanged() {
       {r.missing.length > 0 && <Notice tone="warn">{month} is not complete yet, so what cost less is not shown. Statements so far: {r.missing.map((a) => `${a.name} until ${formatDate(a.until)}`).join(', ')}.</Notice>}
       {r.changes.length + r.prices.length === 0 ? <p className="muted">Nothing unusual. No category moved by more than 15% and Rp100.000.</p> : (
         <ul className="changes">
-          {r.prices.map((p) => <li key={`price ${p.name} ${p.change}`}><a href="#/subscriptions"><Mark name={p.name} category="subscriptions" /><span><b>{p.name}</b><small>New price since this month</small></span><span className="said up">{formatIDR(p.change)} more {EVERY[p.cadence]}</span></a></li>)}
+          {r.prices.map((p, i) => <li key={`price ${i}`}><a href="#/subscriptions"><Mark name={p.name} category="subscriptions" /><span><b>{p.name}</b><small>New price since this month</small></span><span className="said up">{formatIDR(p.change)} more {EVERY[p.cadence]}</span></a></li>)}
           {r.changes.slice(0, SHOWN).map((c) => {
             // Over budget, the budget is what it is measured against; otherwise what is usual.
             const mark = c.over && c.budget ? c.budget : c.usual, top = Math.max(c.value, mark, 1);

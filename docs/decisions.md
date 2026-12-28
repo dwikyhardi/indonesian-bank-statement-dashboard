@@ -67,6 +67,11 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   name on both sides, or a card payment or top-up that says so on both sides, also with a fee of at
   most Rp10.000. With weaker evidence it is only suggested and still counted until the user confirms
   it, so a wrong guess cannot hide real spending. Shared words in a note are not a name.
+- **A confirmed transfer vouches for later ones between the same two accounts and names.** Between two
+  people, such as a couple, the two sides never show the same name, so every transfer would wait for the
+  user again. Later ones need the exact amount, at most a day apart, and both names, in either direction.
+  The names may stand next to a note. It lasts as long as
+  one confirmed transfer between the two is left.
 - **A card payment or wallet top-up never counts, even while a pair with it is only suggested.**
   Refusing such a pair puts the other side back into the totals, not the payment itself.
 - **What the user said about a transfer stays when the other side is removed.** The side that is left
@@ -98,6 +103,9 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   wallet top-ups, money to own accounts that are not counted, and card payments without a steady pace.
 - **One merchant can have several subscriptions**, told apart by amount. The user's mark "Not recurring"
   counts for the whole merchant.
+- **Charges that have no pace together are searched again per account.** Two people can each pay for the same
+  subscription at the same price. This comes last, so one that moved to another account stays one. It takes
+  one charge more than usual, because a few visits to a shop fall into a pace by chance.
 - **How often a payment repeats can be said by the user**, on the transaction itself. A new or yearly plan has too few
   charges to show a pace. The choice counts for the merchant; when some of its charges already have another pace, it is
   for the rest of them.

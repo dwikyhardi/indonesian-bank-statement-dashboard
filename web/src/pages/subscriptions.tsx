@@ -34,6 +34,7 @@ export default function Subscriptions() {
             <ul>
               <li>Rules on this computer look for payments that come back at a steady pace.</li>
               <li>The same merchant at a pace of about a week, a month, three months or a year: at least four weekly, three monthly or quarterly, or two yearly charges.</li>
+              <li>When two accounts pay for the same thing, such as one subscription each, both are listed with their account. That takes one charge more than usual.</li>
               <li>Most charges must be close to each other in amount. Groceries and rides come back too, but not at a steady pace, so they are left out.</li>
               <li>The category decides the list: subscriptions, entertainment, shopping and personal care are shown as subscriptions, the rest as bills: rent, loans, utilities, savings plans and more. Change the category of a payment under Transactions to move it.</li>
               <li>“Stopped” means the next charge is overdue in that account’s latest statement. The next date is an estimate from past charges.</li>
@@ -130,7 +131,7 @@ function Raised({ items }: { items: Payment[] }) {
   if (!raised.length) return null;
   return (
     <Notice tone="warn">
-      {raised.slice(0, 3).map(({ r, more }) => <p key={`${r.key}${r.first}${r.amount}`}><b>{r.name}</b> went up by {formatIDR(r.change)} {PER[r.cadence]}. That is {formatIDR(more)} more a year.</p>)}
+      {raised.slice(0, 3).map(({ r, more }) => <p key={`${r.key}${r.first}${r.amount}|${r.account_id}`}><b>{r.name}</b> went up by {formatIDR(r.change)} {PER[r.cadence]}. That is {formatIDR(more)} more a year.</p>)}
       {raised.length > 3 && <p>{raised.length - 3} more went up. They are marked in the list.</p>}
     </Notice>
   );
@@ -146,7 +147,7 @@ function List<T>({ title, items, one = 'payment', empty, children }: { title: st
 const expected = (date: string, left: number) => `${left < 0 ? 'Expected' : 'Next'} around ${formatDate(date)}`;
 const inDays = (n: number) => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
 
-const row = (r: Payment) => <PaymentRow key={`${r.key}${r.direction}${r.first}${r.amount}`} r={r} />;
+const row = (r: Payment) => <PaymentRow key={`${r.key}${r.direction}${r.first}${r.amount}|${r.account_id}`} r={r} />;
 function PaymentRow({ r }: { r: Payment }) {
   const { state, send, toast } = useApp();
   const mark = (verdict: 'yes' | 'no' | null, text: string) => send('recurring/mark', { key: r.key, direction: r.direction, verdict }).then(() => toast(text), () => {});
@@ -155,7 +156,7 @@ function PaymentRow({ r }: { r: Payment }) {
   return (
     <li>
       <Mark name={r.name} category={r.category} />
-      <span className="pl-what"><b>{r.name}</b><small>{state.categories.find((c) => c.id === r.category)?.name ?? 'Needs a category'}</small></span>
+      <span className="pl-what"><b>{r.name}</b><small>{state.categories.find((c) => c.id === r.category)?.name ?? 'Needs a category'}{state.accounts.length > 1 && ` · ${state.accounts.find((a) => a.id === r.account_id)?.name}`}</small></span>
       <span className="pl-when">
         <span>{r.active ? expected(r.next, left) : `Last charge ${formatDate(r.last)}`}</span>
         <small>{r.active ? [EVERY[r.cadence], !r.steady && 'amount varies', left >= 0 && inDays(left)].filter(Boolean).join(', ') : `${r.count} in all`}</small>

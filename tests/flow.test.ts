@@ -256,6 +256,65 @@ test('weak evidence is only suggested, and a card payment keeps its own meaning 
   assert.deepEqual(now(), [['auto ->2', 'rejected 1>2'], 100000, 0]);
 });
 
+test('a confirmed transfer between two people vouches for later ones between the same accounts and names', () => {
+  const db = memory();
+  const his = addAccount(db, 'His'), hers = addAccount(db, 'Hers'), other = addAccount(db, 'Other');
+  const pay = (day: string, from: number, to: number, out: string, into: string, sent = 100, got = sent, later = day) => {
+    put(db, from, statement([[`2026-05-${day}`, `TRANSFER KE ${out}`, -sent]]));
+    put(db, to, statement([[`2026-05-${later}`, `TRANSFER DARI ${into}`, got]]));
+  };
+  const seen = () => all<{ s: string }>(db, `SELECT substr(o.date, 9) || ' ' || x.status s FROM transfers x JOIN transactions o ON o.id = x.out_id WHERE x.in_id IS NOT NULL ORDER BY o.date`).map((r) => r.s);
+  pay('01', his, hers, 'SITI CONTOH', 'JOKO REKAAN');
+  pay('04', his, hers, 'SITI CONTOH', 'JOKO REKAAN', 200);
+  assert.deepEqual(seen(), ['01 suggested', '04 suggested']);
+  run(db, "UPDATE transfers SET status = 'confirmed' WHERE out_id = 1");
+  matchTransfers(db);
+  assert.deepEqual(seen(), ['01 confirmed', '04 auto']);
+  assert.equal(buildFlow(db, MAY).totals.spending, 0);
+
+  pay('07', hers, his, 'JOKO REKAAN', 'SITI CONTOH', 300); // the other way
+  pay('10', his, hers, 'UANG BULANAN SITI CONTOH', 'JOKO REKAAN BAYAR MAKAN', 400); // with notes
+  pay('13', his, hers, 'SITI CONTOHAN', 'JOKO REKAAN', 500); // another name
+  pay('16', his, other, 'SITI CONTOH', 'JOKO REKAAN', 600); // another account
+  pay('19', his, hers, 'SITI CONTOH', 'JOKO REKAAN', 700, 700, '22'); // days apart
+  pay('25', his, hers, 'SITI CONTOH', 'JOKO REKAAN', 50_000, 47_500); // another amount
+  const rest = ['13 suggested', '16 suggested', '19 suggested', '25 suggested'];
+  assert.deepEqual(seen(), ['01 confirmed', '04 auto', '07 auto', '10 auto', ...rest]);
+
+  // Refusing one holds for that one. Taking the confirmation back ends it for all.
+  run(db, "UPDATE transfers SET status = 'rejected' WHERE out_id = (SELECT id FROM transactions WHERE amount = -20000)");
+  matchTransfers(db);
+  assert.deepEqual(seen(), ['01 confirmed', '04 rejected', '07 auto', '10 auto', ...rest]);
+  run(db, "DELETE FROM transfers WHERE status = 'confirmed'");
+  matchTransfers(db);
+  assert.deepEqual(seen(), ['01 suggested', '04 rejected', '07 suggested', '10 suggested', ...rest]);
+});
+
+test('a side confirmed alone vouches as soon as its other side is found', () => {
+  const db = memory();
+  const his = addAccount(db, 'His'), hers = addAccount(db, 'Hers');
+  put(db, his, statement([['2026-05-01', 'TRANSFER KE SITI CONTOH', -100], ['2026-05-04', 'TRANSFER KE SITI CONTOH', -200]]));
+  run(db, 'DELETE FROM transfers');
+  run(db, "INSERT INTO transfers (out_id, in_id, status, kind, reason) VALUES (1, NULL, 'confirmed', 'own', 'You marked this as your own transfer')");
+  put(db, hers, statement([['2026-05-01', 'TRANSFER DARI JOKO REKAAN', 100], ['2026-05-04', 'TRANSFER DARI JOKO REKAAN', 200]]));
+  const first = statuses(db);
+  assert.deepEqual(first.map((s) => [s.out_id, s.in_id, s.status]), [[1, 3, 'confirmed'], [2, 4, 'auto']]);
+  matchTransfers(db);
+  assert.deepEqual(statuses(db), first);
+});
+
+test('a confirmed transfer without names vouches for nothing', () => {
+  const db = memory();
+  const a = addAccount(db, 'A'), b = addAccount(db, 'B');
+  for (const [day, amount] of [['01', 100], ['04', 200]] as const) {
+    put(db, a, statement([[`2026-05-${day}`, 'TRSF E-BANKING DB', -amount]]));
+    put(db, b, statement([[`2026-05-${day}`, 'TRSF E-BANKING CR', amount]]));
+  }
+  run(db, "UPDATE transfers SET status = 'confirmed' WHERE out_id = 1");
+  matchTransfers(db);
+  assert.deepEqual(statuses(db).map((s) => s.status).sort(), ['confirmed', 'suggested']);
+});
+
 test('a fee in a transfer note is not a bank fee', () => {
   assert.equal(identify('TRANSFER DARI PT REKAAN FEE DESAIN', 5).category, null);
   assert.equal(identify('TRANSFER KE JOKO REKAAN FEE DESAIN', -5).category, null);

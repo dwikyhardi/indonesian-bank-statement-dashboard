@@ -42,6 +42,8 @@ export interface Recurring {
   cadence: 'weekly' | 'monthly' | 'quarterly' | 'yearly';
   amount: number; yearly: number; count: number; first: ISODate; last: ISODate; next: ISODate;
   active: boolean;
+  /** Where the latest charge was paid. */
+  account_id: number;
   /** Last price change, and the first charge at the new price. */
   change: number; changed: ISODate | null;
   /** What the user said: it comes back, it does not, or how often it does. */
