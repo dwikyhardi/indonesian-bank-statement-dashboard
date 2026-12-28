@@ -30,6 +30,10 @@ export interface LedgerRow {
   split: number;
   /** 1 when typed by the user, and `provisional` while a statement is still to take its place. `cash_from` is the withdrawal this cash came from. */
   entered: number; provisional: number; cash_from: number | null;
+  /** The loan account this pays off. */
+  loan: number | null;
+  /** What the user said about payments like this one, and whether it can be a regular payment at all. */
+  repeats: Recurring['verdict']; can_repeat: number;
   transfer_id: number | null; transfer_status: string | null; transfer_kind: string | null; transfer_out: number | null; transfer_in: number | null;
 }
 
@@ -40,7 +44,8 @@ export interface Recurring {
   active: boolean;
   /** Last price change, and the first charge at the new price. */
   change: number; changed: ISODate | null;
-  verdict: 'yes' | 'no' | null; steady: boolean;
+  /** What the user said: it comes back, it does not, or how often it does. */
+  verdict: 'yes' | 'no' | Recurring['cadence'] | null; steady: boolean;
 }
 
 /** Which list of the page Subscriptions an entry belongs to. */
@@ -63,8 +68,11 @@ export interface DebtPlan {
   series: number[];
 }
 export interface DebtsReply {
-  /** `minimum` is this month's smallest payment. `first` is the oldest balance the user typed for a loan, to show how far it came down. */
-  debts: (DebtInput & { type: string; known: boolean; balanceDate: ISODate | null; ready: boolean; minimum: number; first: { date: ISODate; balance: number } | null })[];
+  /**
+   * `minimum` is this month's smallest payment. `first` is the oldest balance the user typed for a loan, to show how far it came down.
+   * `payments` are the transactions linked to a loan; `since` is what was paid after `balanceDate`, so not in `balance`.
+   */
+  debts: (DebtInput & { type: string; known: boolean; balanceDate: ISODate | null; ready: boolean; minimum: number; first: { date: ISODate; balance: number } | null; payments: { count: number; total: number; last: ISODate | null; since: number } })[];
   /** `saved` is the interest a plan saves against paying only the minimum; null when either never ends. */
   plans: (DebtPlan & { saved: number | null })[];
   /** The minimum payments of every debt in the plans. */

@@ -10,6 +10,7 @@ import { seedDemo } from '../server/demo.ts';
 const TABLES = ['settings', 'categories', 'accounts', 'imports', 'merchants', 'transactions', 'import_rows', 'transfers', 'balances', 'budgets', 'recurring_marks', 'planned', 'debt_terms', 'mappings'];
 const V1 = {
   categories: 'id, name, kind, position',
+  merchants: 'key, name, category_id',
   transactions: 'id, account_id, date, time, description, canonical, amount, balance, merchant_key, merchant, auto_category, own_category, hint, instalment_no, instalment_of, note',
 } as Record<string, string>;
 
@@ -81,6 +82,23 @@ test('a database at version 2 gets goals and keeps every row', () => {
   const db = openDb(file);
   assert.deepEqual({ ...snapshot(db), parts: all(db, 'SELECT * FROM parts'), entries: all(db, 'SELECT * FROM entries ORDER BY id') }, before);
   assert.deepEqual(all(db, 'SELECT * FROM goals'), []);
+  db.close();
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('a database at version 3 gets loan links and keeps every row', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'money-migrate-'));
+  const file = path.join(dir, 'real.db');
+  version1(file);
+  const old = new DatabaseSync(file);
+  old.exec(STEPS[1]! + STEPS[2]!);
+  old.exec("PRAGMA user_version = 3; INSERT INTO parts (transaction_id, amount, category_id) SELECT id, amount, 'food' FROM transactions WHERE id = 5; INSERT INTO goals SELECT id, 'Dana Contoh', 100, NULL FROM accounts WHERE id = 2");
+  const rows = (db: DatabaseSync) => ({ ...snapshot(db), parts: all(db, 'SELECT * FROM parts'), goals: all(db, 'SELECT * FROM goals'), entries: all(db, 'SELECT * FROM entries ORDER BY id') });
+  const before = rows(old);
+  old.close();
+  const db = openDb(file);
+  assert.deepEqual(rows(db), before);
+  assert.deepEqual(all(db, 'SELECT id FROM ledger WHERE loan IS NOT NULL'), []);
   db.close();
   fs.rmSync(dir, { recursive: true });
 });

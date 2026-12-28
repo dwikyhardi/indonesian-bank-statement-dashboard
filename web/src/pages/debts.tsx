@@ -49,6 +49,7 @@ export default function Debts() {
           <ul>
             <li>It starts from the latest known balance of each debt{ready.length > 0 && ` (${ready.map((d) => `${d.name}: ${d.balanceDate ? formatDate(d.balanceDate) : 'no date'}`).join(', ')})`}, with the first payment a month from today.</li>
             <li>The rate you entered stays the same. Interest is added once a month on what is left.</li>
+            <li>Payments you link to a loan do not lower its balance by themselves, because part of each is interest. Enter the new balance from your lender now and then.</li>
             <li>Nothing new is bought on the cards, and no late or annual fees are charged.</li>
             <li>The minimum stays at today’s amount. Real card minimums shrink as the balance falls, which makes “minimum only” slower than shown.</li>
             <li>With “highest rate first” and “smallest debt first”, the payment of a cleared debt moves on to the next one.</li>
@@ -162,7 +163,8 @@ function Ends({ plans, chosen, debts, extra }: { plans: DebtPlan[]; chosen: Stra
 function DebtRow({ debt: d }: { debt: Debt }) {
   const [open, setOpen] = useState<boolean | 'asked'>(d.known && d.balance > 0 && !d.ready);
   const row = useRef<HTMLLIElement>(null);
-  const paid = d.first && d.known && d.first.balance > d.balance ? 1 - d.balance / d.first.balance : null;
+  const { payments: paid } = d;
+  const share = d.first && d.known && d.first.balance > d.balance ? 1 - d.balance / d.first.balance : null;
   const close = () => {
     flushSync(() => setOpen(false));
     row.current?.querySelector<HTMLElement>('.pl-acts > :last-child')?.focus();
@@ -173,8 +175,11 @@ function DebtRow({ debt: d }: { debt: Debt }) {
       <span className="pl-what">
         <b>{d.name}</b>
         <small>{d.ready ? `${percent(d.rateBp)}% a ${d.ratePeriod} · minimum ${formatIDR(d.minimum)} a month` : 'Rate and minimum payment not entered yet'}</small>
+        {paid.count > 0 ? <small><Button kind="text" onClick={() => go(`transactions?loan=${d.id}`)}>{paid.count} {paid.count === 1 ? 'payment' : 'payments'}, {formatIDR(paid.total)}</Button></small>
+          : d.type === 'loan' && <small>No payments linked. Open one under Transactions and choose It is a loan payment.</small>}
+        {paid.since > 0 && <small>{formatIDR(paid.since)} was paid after this balance. <Button kind="text" onClick={() => go('networth?tab=owe')}>Enter the new balance</Button></small>}
       </span>
-      <span className="pl-share">{paid !== null && <><Bar value={paid} color="var(--in)" /><small>{Math.floor(paid * 100)}% paid since {formatDate(d.first!.date)}</small></>}</span>
+      <span className="pl-share">{share !== null && <><Bar value={share} color="var(--in)" /><small>{Math.floor(share * 100)}% paid since {formatDate(d.first!.date)}</small></>}</span>
       <span className="pl-cost">{d.known ? <Money value={d.balance} strong /> : <span className="tag todo">Balance unknown</span>}{d.balanceDate && <small>on {formatDate(d.balanceDate)}</small>}</span>
       <span className="pl-acts">
         {!d.known && <Button small onClick={() => go('networth?tab=owe')}>Enter the balance</Button>}

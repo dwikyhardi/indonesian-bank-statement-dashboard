@@ -32,3 +32,6 @@ export const CATEGORIES: Category[] = [
 ];
 /** The built-in ones, as the rules in `server/logic/merchants.ts` know them. Names shown come from the database. */
 export const CATEGORY = new Map(CATEGORIES.map((c) => [c.id, c]));
+
+/** A regular payment in one of these is listed as a subscription, any other as a bill. */
+export const SUBSCRIPTION: ReadonlySet<string> = new Set(['subscriptions', 'entertainment', 'care', 'shopping']);

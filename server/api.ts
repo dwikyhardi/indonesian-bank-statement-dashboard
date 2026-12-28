@@ -20,9 +20,9 @@ import { listAccounts, netWorth } from './logic/balances.ts';
 import { comparePlans, minimum } from './logic/debt.ts';
 import { buildFlow, flowTransactions } from './logic/flow.ts';
 import { forecast } from './logic/forecast.ts';
-import { recurringPage } from './logic/recurring.ts';
+import { CADENCE_NAMES, recurringPage } from './logic/recurring.ts';
 import { dataDir, ensureDataDir } from './paths.ts';
-import { accountList, amountOf, categoryOf, changed, COUNTED, date, flowQuery, int, LEDGER, oneOf, page, remember, ROW, str, TYPES, UNSORTED, UserError, type Body, type Ctx, type Mode, type Routes } from './input.ts';
+import { accountList, amountOf, categoryOf, changed, COUNTED, date, flowQuery, int, LEDGER, LOAN_PAID, LOAN_PART, oneOf, page, remember, ROW, str, TYPES, UNSORTED, UserError, type Body, type Ctx, type Mode, type Routes } from './input.ts';
 import { backupRoutes } from './routes/backup.ts';
 import { cashRoutes } from './routes/cash.ts';
 import { categoryRoutes } from './routes/categories.ts';
@@ -201,10 +201,11 @@ const routes: Routes = {
     else if (category === 'transfer') add(`NOT ${COUNTED}`);
     else if (one) add(`(l.category = ? OR EXISTS (SELECT 1 FROM parts p WHERE p.transaction_id = l.id AND p.category_id = ?)) AND ${COUNTED}`, one, one);
     if (q.get('merchant')) add('l.merchant_key = ?', q.get('merchant')!.slice(0, 200));
+    if (q.get('loan')) add(LOAN_PAID, int(q.get('loan'), 'Loan'));
     if (q.get('import')) add('EXISTS (SELECT 1 FROM import_rows r WHERE r.transaction_id = l.id AND r.import_id = ?)', int(q.get('import'), 'Import'));
     const cond = where.join(' AND ');
-    // In one category, a split transaction counts with its parts in that category only.
-    const here = one ? '(SELECT SUM(p.amount) FROM parts p WHERE p.transaction_id = l.id AND p.category_id = ?)' : 'NULL';
+    // In one category, a split transaction counts with its parts in that category only. The same for what it pays off a loan.
+    const here = one ? '(SELECT SUM(p.amount) FROM parts p WHERE p.transaction_id = l.id AND p.category_id = ?)' : q.get('loan') ? LOAN_PART : 'NULL';
     const hereArgs = one ? [one] : [];
     // Own transfers are not income or spending, so they are counted apart, except where they are what was asked for: one statement has to add up as the bank printed it.
     const whole = category === 'transfer' || q.has('import');
@@ -215,14 +216,17 @@ const routes: Routes = {
   },
   'POST transactions/category': ({ db, b }) => {
     const id = int(b.id, 'Transaction'), category = categoryOf(db, b.category);
+    const loan = b.loan === undefined || b.loan === null ? b.loan : int(b.loan, 'Loan');
+    if (loan && !get(db, "SELECT 1 FROM accounts WHERE id = ? AND type = 'loan'", loan)) throw new UserError('That loan no longer exists.', 404);
+    if (loan && categoryMap(db).get(category ?? '')?.kind !== 'debt') throw new UserError('Only a debt category can belong to a loan.');
     const t = get<{ merchant_key: string }>(db, 'SELECT merchant_key FROM transactions WHERE id = ?', id);
     if (!t) throw new UserError('That transaction no longer exists.', 404);
     // Its own category is kept for when the split is removed.
     if (get(db, 'SELECT 1 FROM parts WHERE transaction_id = ?', id)) throw new UserError('This transaction is split. Change its parts instead.');
-    if (oneOf(b.scope, ['once', 'merchant'] as const, 'Scope') === 'once') run(db, 'UPDATE transactions SET own_category = ? WHERE id = ?', category, id);
+    if (oneOf(b.scope, ['once', 'merchant'] as const, 'Scope') === 'once') run(db, 'UPDATE transactions SET own_category = ?, loan_id = ? WHERE id = ?', category, loan ?? null, id);
     else tx(db, () => {
-      remember(db, t.merchant_key, category);
-      run(db, 'UPDATE transactions SET own_category = NULL WHERE id = ?', id);
+      remember(db, t.merchant_key, category, loan);
+      run(db, 'UPDATE transactions SET own_category = NULL, loan_id = NULL WHERE id = ?', id);
     });
   },
   'POST transactions/note': ({ db, b }) => {
@@ -304,7 +308,7 @@ const routes: Routes = {
   'POST recurring/mark': ({ db, b }) => {
     const key = str(b.key, 'Merchant'), direction = oneOf(b.direction, ['in', 'out'] as const, 'Direction');
     if (b.verdict === null) run(db, 'DELETE FROM recurring_marks WHERE merchant_key = ? AND direction = ?', key, direction);
-    else run(db, 'INSERT INTO recurring_marks VALUES (?, ?, ?) ON CONFLICT (merchant_key, direction) DO UPDATE SET verdict = excluded.verdict', key, direction, oneOf(b.verdict, ['yes', 'no'] as const, 'Choice'));
+    else run(db, 'INSERT INTO recurring_marks VALUES (?, ?, ?) ON CONFLICT (merchant_key, direction) DO UPDATE SET verdict = excluded.verdict', key, direction, oneOf(b.verdict, ['yes', 'no', ...CADENCE_NAMES] as const, 'Choice'));
   },
 
   'GET debts': ({ db, q }): DebtsReply => {
@@ -315,7 +319,9 @@ const routes: Routes = {
       const t = terms.get(a.id);
       const first = a.type === 'loan' ? get<{ date: string; balance: number }>(db, 'SELECT date, -balance AS balance FROM balances WHERE account_id = ? ORDER BY date LIMIT 1', a.id) ?? null : null;
       const d = { id: a.id, name: a.name, type: a.type, known: a.balance !== null, balanceDate: a.balanceDate, balance: Math.max(0, -(a.balance ?? 0)), ready: !!t, rateBp: t?.rate_bp ?? 0, ratePeriod: t?.rate_period ?? (a.type === 'credit' ? 'month' : 'year'), minBp: t?.min_bp ?? 0, minAmount: t?.min_amount ?? 0 };
-      return { ...d, minimum: minimum(d), first };
+      const payments = get<DebtsReply['debts'][number]['payments']>(db, `SELECT COUNT(*) AS count, COALESCE(-SUM(v), 0) AS total, MAX(date) AS last, COALESCE(-SUM(IIF(date > ?, v, 0)), 0) AS since
+        FROM (SELECT l.date, COALESCE(${LOAN_PART}, l.amount) AS v FROM ledger l WHERE ${LOAN_PAID})`, a.balanceDate, a.id)!;
+      return { ...d, minimum: minimum(d), first, payments };
     });
     const ready = debts.filter((d) => d.ready && d.balance > 0);
     return { debts, plans: ready.length ? comparePlans(ready, extra) : [], minimums: sum(ready.map((d) => d.minimum)) };

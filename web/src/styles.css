@@ -390,7 +390,7 @@ dialog.palette { width: min(620px, calc(100vw - 28px)); margin: 12vh auto auto; 
   .fold > summary { padding-block: 7px; }
   .fold > summary ~ * { margin-top: 4px; }
   .choice .tick { padding-block: 4px; }
-  .btn.text { display: inline-block; padding: 8px 12px; margin: -8px -12px; }
+  .btn.text:not(.demo-pill *), .btn.text:not(.demo-pill *):hover:not(:disabled) { display: inline-block; padding: 8px 12px; margin: -8px -12px; text-align: inherit; }
   .notice:has(> .btn) { flex-wrap: wrap; }
   .notice:has(> .btn) > div { flex-basis: calc(100% - 34px); }
   .notice > .btn { margin-left: auto; }

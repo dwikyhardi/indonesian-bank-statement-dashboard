@@ -52,7 +52,7 @@ export function monthReview(db: Db, accounts: number[]): MonthReview | null {
   changes.sort((a, b) => rank(a) - rank(b) || (a.over && b.over ? b.over - a.over : Math.abs(b.change) - Math.abs(a.change)));
 
   const prices = findRecurring(db)
-    .filter((r) => r.direction === 'out' && (r.verdict === 'yes' || (r.verdict === null && PRICED.has(r.category ?? ''))) && r.change > 0 && r.changed! >= month && r.changed! <= end && (!accounts.length || accounts.includes(r.account_id)))
+    .filter((r) => r.direction === 'out' && (r.verdict === null ? PRICED.has(r.category ?? '') : r.verdict !== 'no') && r.change > 0 && r.changed! >= month && r.changed! <= end && (!accounts.length || accounts.includes(r.account_id)))
     .map((r) => ({ name: r.name, change: r.change, cadence: r.cadence }));
   return { month, before: before.length, spent: sum(categories.map((c) => c.values[at]!)), usual: usually(months.map((_, i) => sum(categories.map((c) => c.values[i]!)))), changes, prices, missing };
 }

@@ -35,13 +35,16 @@ const HELP = (
     <p>To count a withdrawal as spending after all, open it and choose Not my own transfer.</p>
     <h3>In and out</h3>
     <p>These add up the rows below, without transfers between your own accounts. A refund counts as money in here, while the Overview takes it off your spending, so the two can differ.</p>
+    <h3>Loan payments and subscriptions</h3>
+    <p>Open a payment and choose It is a loan payment to say which loan it pays off. It keeps counting as a debt payment, and Debt payoff lists it with that loan. What you owe does not change by itself, because part of a payment is interest.</p>
+    <p>Repeats says how often a payment comes back, also when it was charged only once so far. It is then listed on the page Subscriptions and used by the forecast.</p>
     <h3>Splitting a transaction</h3>
     <p>Open a transaction and choose Split to spread it over several categories, for example one supermarket bill for groceries and household things. The parts must add up to the whole amount.</p>
   </>
 );
 
 function All({ params }: { params: URLSearchParams }) {
-  const { filter } = useApp();
+  const { filter, state } = useApp();
   const [text, setText] = useState(params.get('q') ?? '');
   const [q, setQ] = useState(text);
   const [category, setCategory] = useState(params.get('category') ?? '');
@@ -49,20 +52,21 @@ function All({ params }: { params: URLSearchParams }) {
     const t = setTimeout(() => setQ(text.trim()), 250);
     return () => clearTimeout(t);
   }, [text]);
-  const merchant = params.has('merchant') ? chosenMerchant.get() : null, statement = params.get('import');
-  const extra = new URLSearchParams({ ...(q && { q }), ...(category && { category }), ...(merchant && { merchant }), ...(statement && { import: statement }) });
-  // A statement shows whole, whatever period is chosen for the rest of the app.
-  const { list, error, loading, reload, end } = useRows<LedgerRow, { moneyIn: number; moneyOut: number; movedIn: number; movedOut: number }>(`transactions?${statement ? '' : `${filter}&`}${extra}`);
+  const merchant = params.has('merchant') ? chosenMerchant.get() : null, statement = params.get('import'), loan = params.get('loan');
+  // These show whole, whatever period is chosen for the rest of the app.
+  const whole = statement || loan;
+  const extra = new URLSearchParams({ ...(q && { q }), ...(category && { category }), ...(merchant && { merchant }), ...(statement && { import: statement }), ...(loan && { loan }) });
+  const { list, error, loading, reload, end } = useRows<LedgerRow, { moneyIn: number; moneyOut: number; movedIn: number; movedOut: number }>(`transactions?${whole ? '' : `${filter}&`}${extra}`);
   const tools = (
     <>
       <CategorySelect hidden value={category} onChange={(id) => setCategory(id ?? '')} none="All categories" options={[['none', 'Needs a category'], ['transfer', 'Own transfers']]} />
       <Input className="txs-search" type="search" aria-label="Search" before={<Icon name="search" size={16} />} placeholder="Name or amount" value={text} onChange={(e) => setText(e.target.value)} />
-      {(merchant || statement) && <Button icon="close" onClick={() => go('transactions')}>{merchant ? `Only ${list?.rows[0]?.merchant ?? 'one merchant'}` : 'Only one statement'}</Button>}
+      {(merchant || whole) && <Button icon="close" onClick={() => go('transactions')}>{merchant ? `Only ${list?.rows[0]?.merchant ?? 'one merchant'}` : loan ? `Only payments of ${state.accounts.find((a) => String(a.id) === loan)?.name ?? 'one loan'}` : 'Only one statement'}</Button>}
     </>
   );
   return (
     <>
-      {statement ? <div className="filters">{tools}</div> : <Filters>{tools}</Filters>}
+      {whole ? <div className="filters">{tools}</div> : <Filters>{tools}</Filters>}
       {error && <Notice tone="bad" action={<Button onClick={reload}>Try again</Button>}>{error}</Notice>}
       {list ? (
         <Card>

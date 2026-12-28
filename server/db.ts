@@ -136,6 +136,26 @@ CREATE TABLE goals (
   account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
   name TEXT NOT NULL, target INTEGER NOT NULL CHECK (target > 0), due TEXT
 ) STRICT;
+`, `
+-- The loan a payment belongs to. It is saved next to the category it was chosen with, and goes when that category goes.
+ALTER TABLE transactions ADD COLUMN loan_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;
+ALTER TABLE merchants ADD COLUMN loan_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL;
+DROP VIEW ledger;
+-- The one place that decides a transaction's category: its parts, this transaction, then this merchant, then the rules.
+-- A split transaction has no category of its own; its parts have one each.
+-- The loan comes from where the category comes from. Money in from a lender is only a payment when it was sent back.
+CREATE VIEW ledger AS
+  SELECT t.id, t.account_id, t.date, t.time, t.description, t.amount, t.balance, t.merchant_key, t.hint, t.note,
+         t.instalment_no, t.instalment_of, t.entered, t.cash_from,
+         COALESCE(m.name, t.merchant) AS merchant,
+         s.n IS NOT NULL AS split,
+         IIF(s.n IS NOT NULL, NULL, COALESCE(t.own_category, m.category_id, t.auto_category)) AS category,
+         CASE WHEN s.n IS NOT NULL THEN 'split' WHEN t.own_category IS NOT NULL THEN 'once' WHEN m.category_id IS NOT NULL THEN 'remembered'
+              WHEN t.auto_category IS NOT NULL THEN 'rule' ELSE 'none' END AS category_source,
+         CASE WHEN t.amount < 0 OR t.hint = 'refund' THEN
+              (SELECT a.id FROM accounts a WHERE a.type = 'loan' AND a.id = IIF(t.own_category IS NOT NULL, t.loan_id, m.loan_id)) END AS loan
+  FROM transactions t LEFT JOIN merchants m ON m.key = t.merchant_key
+  LEFT JOIN (SELECT transaction_id, COUNT(*) AS n FROM parts GROUP BY transaction_id) s ON s.transaction_id = t.id;
 `];
 export const VERSION = STEPS.length;
 
@@ -206,8 +226,9 @@ function reidentify(db: Db) {
     }
     // When several names become one, the one used most gives its correction; one already there stays.
     for (const { from, to } of [...moved.values()].sort((a, b) => b.n - a.n)) {
-      run(db, `INSERT INTO merchants SELECT ?, name, category_id FROM merchants WHERE key = ?
-               ON CONFLICT (key) DO UPDATE SET name = COALESCE(merchants.name, excluded.name), category_id = COALESCE(merchants.category_id, excluded.category_id)`, to, from);
+      run(db, `INSERT INTO merchants (key, name, category_id, loan_id) SELECT ?, name, category_id, loan_id FROM merchants WHERE key = ?
+               ON CONFLICT (key) DO UPDATE SET name = COALESCE(merchants.name, excluded.name), category_id = COALESCE(merchants.category_id, excluded.category_id),
+                 loan_id = IIF(merchants.category_id IS NULL, excluded.loan_id, merchants.loan_id)`, to, from);
       run(db, 'INSERT OR IGNORE INTO recurring_marks SELECT ?, direction, verdict FROM recurring_marks WHERE merchant_key = ?', to, from);
     }
     setSetting(db, 'rules', String(RULES_VERSION));

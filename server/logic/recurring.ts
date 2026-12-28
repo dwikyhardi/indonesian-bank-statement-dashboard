@@ -1,5 +1,6 @@
 import { addDays, addMonths, diffDays, type ISODate } from '../../shared/dates.ts';
 import type { Recurring, RecurringGroup, RecurringReply } from '../../shared/api.ts';
+import { SUBSCRIPTION } from '../../shared/categories.ts';
 import { mulDiv, sum } from '../../shared/money.ts';
 import { all, provisional, type Db } from '../db.ts';
 
@@ -9,6 +10,9 @@ const CADENCES = [
   { name: 'quarterly', min: 84, max: 98, need: 3, perYear: 4 },
   { name: 'yearly', min: 355, max: 375, need: 2, perYear: 1 },
 ] as const;
+export const CADENCE_NAMES = CADENCES.map((c) => c.name);
+/** Entries of the ledger `l` that can be a regular payment. Instalments end on their own, and the others belong to something else. */
+export const REPEATS = "l.instalment_no IS NULL AND COALESCE(l.hint, '') NOT IN ('fee','interest','cash','card-payment','wallet')";
 
 export const median = (list: number[]): number => {
   const s = [...list].sort((a, b) => a - b);
@@ -35,10 +39,10 @@ export function findRecurring(db: Db): FoundRecurring[] {
   // A split payment is sorted into subscriptions or bills by its largest part.
   const rows = all<{ id: number; key: string; name: string; category: string | null; account_id: number; date: string; amount: number }>(db,
     `SELECT l.id, l.merchant_key AS key, l.merchant AS name, COALESCE(l.category, (SELECT p.category_id FROM parts p WHERE p.transaction_id = l.id ORDER BY ABS(p.amount) DESC, p.id LIMIT 1)) AS category, l.account_id, l.date, l.amount FROM ledger l
-     WHERE l.instalment_no IS NULL AND COALESCE(l.hint, '') NOT IN ('fee','interest','cash','card-payment','wallet')
+     WHERE ${REPEATS}
        AND NOT EXISTS (SELECT 1 FROM transfers x WHERE x.status IN ('auto','confirmed') AND (x.out_id = l.id OR x.in_id = l.id))
      ORDER BY l.date`);
-  const marks = new Map(all<{ merchant_key: string; direction: string; verdict: 'yes' | 'no' }>(db, 'SELECT * FROM recurring_marks').map((m) => [`${m.merchant_key}|${m.direction}`, m.verdict]));
+  const marks = new Map(all<{ merchant_key: string; direction: string; verdict: NonNullable<Recurring['verdict']> }>(db, 'SELECT * FROM recurring_marks').map((m) => [`${m.merchant_key}|${m.direction}`, m.verdict]));
   const dataEnd = dataEnds(db);
   const groups = new Map<string, typeof rows>();
   for (const r of rows) {
@@ -53,6 +57,13 @@ export function findRecurring(db: Db): FoundRecurring[] {
     // The user's mark counts for the merchant, so for every entry found there.
     const verdict = marks.get(k) ?? null;
     if (!found.length && verdict === 'yes') found.push({ list, cadence: CADENCES[1] });
+    // The pace the user chose, for what does not come back at another one: a yearly plan next to a monthly one.
+    const chosen = CADENCES.find((c) => c.name === verdict);
+    if (chosen && !found.some((f) => f.cadence === chosen)) {
+      const rest = list.filter((r) => !found.some((f) => f.list.includes(r)));
+      if (!rest.length) found.length = 0;
+      found.push({ list: rest.length ? rest : list, cadence: chosen });
+    }
     for (const { list: used, cadence } of found) {
       const last = used.at(-1)!;
       const recent = used.slice(-3).map((r) => Math.abs(r.amount));
@@ -127,7 +138,6 @@ export function findInstalments(db: Db) {
     .sort((a, b) => b.remaining - a.remaining);
 }
 
-const SUBSCRIPTION = new Set(['subscriptions', 'entertainment', 'care', 'shopping']);
 const groupOf = (r: Recurring): RecurringGroup =>
   r.verdict === 'no' ? 'refused' : !r.active ? 'stopped' : r.direction === 'in' ? 'income' : SUBSCRIPTION.has(r.category ?? '') ? 'subscriptions' : 'bills';
 

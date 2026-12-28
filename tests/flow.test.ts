@@ -275,7 +275,7 @@ test('corrections follow a merchant whose key changes with the rules', () => {
   // An older set of rules gave other keys, two of them for what is one merchant now.
   run(db, "UPDATE transactions SET merchant_key = 'OLD SINAR' WHERE id < 3");
   run(db, "UPDATE transactions SET merchant_key = 'OLD BULAN' WHERE id = 3");
-  run(db, "INSERT INTO merchants VALUES ('OLD SINAR', 'Sinar', 'health'), ('OLD BULAN', NULL, 'food'), ('BULAN REKAAN', NULL, 'travel')");
+  run(db, "INSERT INTO merchants (key, name, category_id) VALUES ('OLD SINAR', 'Sinar', 'health'), ('OLD BULAN', NULL, 'food'), ('BULAN REKAAN', NULL, 'travel')");
   run(db, "INSERT INTO recurring_marks VALUES ('OLD SINAR', 'out', 'yes')");
   setSetting(db, 'rules', '0');
   db.close();

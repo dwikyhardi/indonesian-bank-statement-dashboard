@@ -27,7 +27,7 @@ const noteOf = (v: unknown) => {
 };
 
 /** The columns an entry shares with an imported row; the name gets a merchant the way a statement line does. `old` is the entry before a change. */
-function fields(db: Db, b: Body, old?: { account_id: number; date: string }) {
+function fields(db: Db, b: Body, old?: { account_id: number; date: string; category: string | null; loan: number | null }) {
   const account = int(b.account, 'Account'), on = date(b.date, 'Date'), amount = amountOf(b.amount, 'Amount');
   if (!amount) throw new UserError('Enter an amount.');
   const name = str(b.name, 'Name'), category = categoryOf(db, b.category ?? null), note = noteOf(b.note);
@@ -36,10 +36,12 @@ function fields(db: Db, b: Body, old?: { account_id: number; date: string }) {
   if (covered && on <= covered && !(old?.account_id === account && old.date === on))
     throw new UserError(`The statements of this account go up to ${formatDate(covered)}, and everything until then is in them. Choose a later day.`);
   const who = identify(name, amount, type === 'credit', on);
-  return [account, on, name, canonical(name), amount, who.key, who.name, who.category, who.hint, who.instalment?.no ?? null, who.instalment?.of ?? null, category, note];
+  // The form sends only the category. The loan chosen with it stays, or comes from the merchant when that has the same category.
+  const loan = old?.category === category ? old.loan : get<{ loan_id: number | null }>(db, 'SELECT loan_id FROM merchants WHERE key = ? AND category_id = ?', who.key, category)?.loan_id ?? null;
+  return [account, on, name, canonical(name), amount, who.key, who.name, who.category, who.hint, who.instalment?.no ?? null, who.instalment?.of ?? null, category, note, loan];
 }
-const INSERT = `INSERT INTO transactions (account_id, date, description, canonical, amount, merchant_key, merchant, auto_category, hint, instalment_no, instalment_of, own_category, note, entered)
-  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1)`;
+const INSERT = `INSERT INTO transactions (account_id, date, description, canonical, amount, merchant_key, merchant, auto_category, hint, instalment_no, instalment_of, own_category, note, loan_id, entered)
+  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`;
 
 export const cashRoutes: Routes = {
   'GET cash': ({ db }) => {
@@ -61,12 +63,12 @@ export const cashRoutes: Routes = {
     }
     const id = int(b.id, 'Entry');
     changed(db, () => {
-      const t = get<{ account_id: number; date: string; amount: number; split: number }>(db, 'SELECT account_id, date, amount, EXISTS (SELECT 1 FROM parts p WHERE p.transaction_id = t.id) AS split FROM transactions t WHERE id = ? AND entered = 1', id);
+      const t = get<{ account_id: number; date: string; amount: number; split: number; category: string | null; loan: number | null }>(db, 'SELECT account_id, date, amount, split, category, loan FROM ledger WHERE id = ? AND entered = 1', id);
       if (!t) throw new UserError('Only entries you typed can be changed.', 404);
       const values = fields(db, b, t);
       if (t.split && t.amount !== values[4]) throw new UserError('This entry is split. Change its parts first, or take the split away.');
       run(db, `UPDATE transactions SET account_id = ?, date = ?, description = ?, canonical = ?, amount = ?, merchant_key = ?, merchant = ?, auto_category = ?, hint = ?,
-        instalment_no = ?, instalment_of = ?, own_category = ?, note = ? WHERE id = ?`, ...values, id);
+        instalment_no = ?, instalment_of = ?, own_category = ?, note = ?, loan_id = ? WHERE id = ?`, ...values, id);
     });
     return { id };
   },

@@ -39,6 +39,7 @@ export default function Subscriptions() {
               <li>“Stopped” means the next charge is overdue in that account’s latest statement. The next date is an estimate from past charges.</li>
               <li>The 30 days start today. When the latest statement is more than a week old, they start the day after it, because what was charged since then is not known yet.</li>
               <li>Instalments end on their own, so they are not subscriptions. Regular income is used by the forecast.</li>
+              <li>A payment that is missing here, such as a new or yearly one: open it under Transactions and choose how often it repeats.</li>
               <li>What you mark here is remembered, also for future imports. It counts for everything from that merchant.</li>
             </ul>
           </>
@@ -150,7 +151,7 @@ function PaymentRow({ r }: { r: Payment }) {
   const { state, send, toast } = useApp();
   const mark = (verdict: 'yes' | 'no' | null, text: string) => send('recurring/mark', { key: r.key, direction: r.direction, verdict }).then(() => toast(text), () => {});
   const left = diffDays(r.next, state.today);
-  const yes = r.verdict === 'yes';
+  const yes = r.verdict !== null && r.verdict !== 'no';
   return (
     <li>
       <Mark name={r.name} category={r.category} />

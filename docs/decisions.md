@@ -98,6 +98,9 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   wallet top-ups, money to own accounts that are not counted, and card payments without a steady pace.
 - **One merchant can have several subscriptions**, told apart by amount. The user's mark "Not recurring"
   counts for the whole merchant.
+- **How often a payment repeats can be said by the user**, on the transaction itself. A new or yearly plan has too few
+  charges to show a pace. The choice counts for the merchant; when some of its charges already have another pace, it is
+  for the rest of them.
 - **An instalment plan is followed by its number and month, not by its amount**, because the first
   payment often differs. A plan that is overdue in the account's own statements is dropped.
 - **A split payment counts through its parts**, one row each in the view `entries`. An applied transfer wins
@@ -152,6 +155,12 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   names and two possible transfers are left to try.
 - **Interest rates and minimum payments are typed by the user.** The importers do not read them, and
   the debt plans are not shown until they are there.
+- **A payment linked to a loan is not a transfer, and does not lower the loan.** It stays a debt payment in every
+  total. Part of it is interest that no statement of the bank shows, so lowering the balance would be a guess. Debt
+  payoff lists what was paid and asks for a new balance when payments came after the last one.
+- **The loan is saved next to the category it was chosen with**, for one transaction or for its merchant, and goes when
+  that category goes. Of a split payment only the parts in a debt category count, so interest can be kept apart. Money
+  in from the lender is not a payment, unless it is a refund.
 
 ## Technique
 

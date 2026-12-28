@@ -26,7 +26,7 @@ export function TxList({ rows, empty = 'No transactions here.' }: { rows: Row[];
         {rows.map((r) => {
           const head = r.date !== day ? dayName((day = r.date)) : null;
           const moved = r.transfer_status === 'auto' || r.transfer_status === 'confirmed';
-          const more = [r.provisional && 'not on a statement yet', r.time, r.instalment_of && `instalment ${r.instalment_no} of ${r.instalment_of}`, r.note].filter(Boolean).join(' · ');
+          const more = [r.provisional && 'not on a statement yet', r.time, r.instalment_of && `instalment ${r.instalment_no} of ${r.instalment_of}`, !moved && r.loan && `pays off ${account.get(r.loan)}`, r.note].filter(Boolean).join(' · ');
           return (
             <li key={r.id}>
               {head && <h3>{head}</h3>}

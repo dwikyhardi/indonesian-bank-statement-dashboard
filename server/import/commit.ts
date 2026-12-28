@@ -128,9 +128,9 @@ export function commitImport(db: Db, input: CommitInput): CommitResult {
           who.instalment?.no ?? null, who.instalment?.of ?? null];
         if (typed) {
           // The same transaction goes on, so its category, note, split and transfer stay. Parts cannot add up to another amount.
-          // A category said about the name the user typed goes along too, unless one is known for the merchant of the bank.
+          // A category (with its loan) said about the name the user typed goes along too, unless one is known for the merchant of the bank.
           if (!get(db, 'SELECT 1 FROM merchants WHERE key = ? AND category_id IS NOT NULL', who.key))
-            run(db, 'UPDATE transactions SET own_category = (SELECT category_id FROM merchants WHERE key = merchant_key) WHERE id = ? AND own_category IS NULL', typed.id);
+            run(db, 'UPDATE transactions SET (own_category, loan_id) = (SELECT category_id, loan_id FROM merchants WHERE key = merchant_key) WHERE id = ? AND own_category IS NULL', typed.id);
           if (typed.amount !== r.amount) run(db, 'DELETE FROM parts WHERE transaction_id = ?', typed.id);
           replace.run(...values, typed.id);
           link.run(importId, typed.id);
