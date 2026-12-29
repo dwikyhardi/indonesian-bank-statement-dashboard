@@ -210,3 +210,16 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   from a statement are always exact.
 - **Money in and out above the list of transactions leaves own transfers out** and names them apart. It adds
   up the rows, so a refund is money in there, while the Overview takes it off the spending. One statement is shown with everything in it, because it has to add up as the bank printed it.
+- **Income and Expenses are pages of their own** (`pages/in-out.tsx`), each with one list and the totals of the
+  server above it. Expenses names both what was paid and what counts as spending, because refunds, loan payments
+  and money set aside make them differ. A refund is listed under Income but not counted as earned. Transactions
+  stays for everything together, names that need a category, and transfers.
+- **A category and "own transfer" are chosen in the row and saved at once.** It took a side panel and a Save button
+  before. A choice counts for the whole merchant, as it did there, unless that transaction already had its own.
+  The message says what it covers, and offers the other scope and Undo. When one answer settles other
+  transactions too, it says how many.
+- **The headings of the list sort it, on the server**, because only the first rows are in the page. Amounts go by
+  size, not by sign: the largest payment comes first, also between money in and out. A narrow screen has no
+  headings, so a list of orders stands above the rows.
+- **Undo restores a copy of what was there** (`server/routes/choose.ts`), because a row does not tell what the
+  merchant, the loan or a refused transfer was before. The last 20 copies are in memory only.

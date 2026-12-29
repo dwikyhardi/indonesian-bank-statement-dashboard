@@ -1,0 +1,8 @@
+.io-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.io-tiles > .tile { padding: 22px 24px; gap: 8px; align-content: start; }
+.io-tiles > .tile > b { font-size: clamp(16px, calc(155cqi / var(--n, 12)), 30px); line-height: 1.2; }
+@media (max-width: 820px) {
+  .io-tiles { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .io-tiles > .tile { padding: 16px 18px; gap: 4px; }
+  .io-tiles > .tile:first-child { grid-column: 1 / -1; }
+}

@@ -80,7 +80,7 @@ test('the year ends with the newest transaction, and months before the data are 
   const long = shop('2025-01-01', Array(18).fill(500_000), '2026-06-30');
   const t = trends(long.db, []);
   assert.deepEqual([t.months[0]!.month, t.months.at(-1)!.month, t.months.length, t.full], ['2025-07-01', '2026-06-01', 12, 12]);
-  assert.deepEqual(trends(memory(), []), { months: [], full: 0, categories: [], all: { values: [], average: null, trend: null }, budgeted: [] });
+  assert.deepEqual(trends(memory(), []), { months: [], full: 0, categories: [], all: { values: [], average: null, trend: null }, income: { values: [], average: null, trend: null }, budgeted: [] });
 });
 
 test('fewer than 6 full months gives no trend', () => {

@@ -146,6 +146,7 @@ export interface Trends {
   months: TrendMonth[]; full: number; categories: CategoryTrend[];
   /** All categories together. */
   all: Pick<CategoryTrend, 'values' | 'average' | 'trend'>;
+  income: Pick<CategoryTrend, 'values' | 'average' | 'trend'>;
   /** Spending in the categories that have a budget now, per month. */
   budgeted: number[];
 }

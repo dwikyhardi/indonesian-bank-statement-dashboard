@@ -18,8 +18,8 @@ export function NewEntry({ onClose }: { onClose: () => void }) {
 }
 const plain = (sen: number) => formatIDR(sen, { symbol: false });
 
-/** The buttons in the heading of Transactions that add an entry and check a balance. */
-export function AddEntry() {
+/** The buttons in the heading of Transactions that add an entry and check a balance. With `direction`, only the first, for an expense or income. */
+export function AddEntry({ direction }: { direction?: 'in' | 'out' }) {
   const { data } = useDb<Cash>('cash');
   const [open, setOpen] = useState<'entry' | 'check' | null>(null);
   const { state } = useApp();
@@ -27,9 +27,9 @@ export function AddEntry() {
   const close = () => setOpen(null);
   return (
     <>
-      {state.accounts.some(checked) && <Button onClick={() => setOpen('check')}>Check balance</Button>}
-      <Button icon="plus" onClick={() => setOpen('entry')}>Add entry</Button>
-      {open === 'entry' && <EntryForm cash={data} onClose={close} />}
+      {!direction && state.accounts.some(checked) && <Button onClick={() => setOpen('check')}>Check balance</Button>}
+      <Button icon="plus" onClick={() => setOpen('entry')}>{direction ? direction === 'in' ? 'Add income' : 'Add expense' : 'Add entry'}</Button>
+      {open === 'entry' && <EntryForm cash={data} first={direction && { way: direction }} onClose={close} />}
       {open === 'check' && <CheckBalance cash={data} onClose={close} />}
     </>
   );
@@ -65,7 +65,7 @@ export function EntryActions({ row, onClose }: { row: LedgerRow; onClose: () => 
 }
 
 /** Adds an entry, or changes `row`. While no account takes the withdrawals, it can make a cash account that does. */
-function EntryForm({ cash, row, first, onClose, onSaved = onClose }: { cash: Cash; row?: LedgerRow; first?: { account: string; way: 'out' | 'in' }; onClose: () => void; onSaved?: () => void }) {
+function EntryForm({ cash, row, first, onClose, onSaved = onClose }: { cash: Cash; row?: LedgerRow; first?: { account?: string; way: 'out' | 'in' }; onClose: () => void; onSaved?: () => void }) {
   const { state, send, toast } = useApp();
   const [account, setAccount] = useState(first?.account ?? String(row?.account_id ?? cash.account ?? state.accounts.find((a) => a.type === 'cash' && !a.statements)?.id ?? 'new'));
   const [way, setWay] = useState<'out' | 'in'>(first?.way ?? (row && row.amount > 0 ? 'in' : 'out'));

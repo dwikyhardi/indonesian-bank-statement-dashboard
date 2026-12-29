@@ -26,6 +26,7 @@ import { accountList, amountOf, categoryOf, changed, COUNTED, date, flowQuery, i
 import { backupRoutes } from './routes/backup.ts';
 import { cashRoutes } from './routes/cash.ts';
 import { categoryRoutes } from './routes/categories.ts';
+import { chooseRoutes } from './routes/choose.ts';
 import { goalRoutes } from './routes/goals.ts';
 import { PARTS, splitRoutes } from './routes/split.ts';
 import { trendRoutes } from './routes/trends.ts';
@@ -118,8 +119,16 @@ export async function api(method: string, route: string, q: URLSearchParams, bod
 
 
 
+/** What a column of the list shows, to sort by it. Amounts go by size, so the largest payments come first whichever way the money went. */
+const SORTS = {
+  merchant: 'l.merchant COLLATE NOCASE',
+  category: `CASE WHEN NOT ${COUNTED} THEN 'Own transfer' WHEN l.split THEN 'Split' ELSE (SELECT c.name FROM categories c WHERE c.id = l.category) END COLLATE NOCASE`,
+  account: '(SELECT a.name FROM accounts a WHERE a.id = l.account_id) COLLATE NOCASE',
+  amount: 'ABS(l.amount)',
+};
+
 const routes: Routes = {
-  ...splitRoutes, ...categoryRoutes, ...cashRoutes, ...backupRoutes, ...trendRoutes, ...goalRoutes,
+  ...splitRoutes, ...categoryRoutes, ...chooseRoutes, ...cashRoutes, ...backupRoutes, ...trendRoutes, ...goalRoutes,
   'GET state': ({ db, mode }) => {
     const span = get<{ first: string | null; last: string | null; n: number }>(db, 'SELECT MIN(date) first, MAX(date) last, COUNT(*) n FROM transactions')!;
     return {
@@ -189,6 +198,8 @@ const routes: Routes = {
     if (q.get('to')) add('l.date <= ?', date(q.get('to'), 'End date'));
     const accounts = accountList(q);
     if (accounts.length) add('l.account_id IN (SELECT value FROM json_each(?))', JSON.stringify(accounts));
+    // Money out or in, as on the pages Expenses and Income. An own transfer is neither.
+    if (q.get('direction')) add(`l.amount ${oneOf(q.get('direction'), ['in', 'out'] as const, 'Direction') === 'in' ? '>' : '<'} 0 AND ${COUNTED}`);
     const text = (q.get('q') ?? '').trim().slice(0, 100);
     if (text) {
       const like = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
@@ -204,6 +215,9 @@ const routes: Routes = {
     if (q.get('loan')) add(LOAN_PAID, int(q.get('loan'), 'Loan'));
     if (q.get('import')) add('EXISTS (SELECT 1 FROM import_rows r WHERE r.transaction_id = l.id AND r.import_id = ?)', int(q.get('import'), 'Import'));
     const cond = where.join(' AND ');
+    // "-" in front turns the order around. Rows that are equal keep the newest first, so pages always join up.
+    const sort = q.get('sort') ?? '-date', by = oneOf(sort.replace(/^-/, ''), ['date', 'merchant', 'category', 'account', 'amount'] as const, 'Sort'), way = sort.startsWith('-') ? 'DESC' : 'ASC';
+    const order = by === 'date' ? `l.date ${way}, l.time ${way}, l.id ${way}` : `${SORTS[by]} ${way}, l.date DESC, l.time DESC, l.id DESC`;
     // In one category, a split transaction counts with its parts in that category only. The same for what it pays off a loan.
     const here = one ? '(SELECT SUM(p.amount) FROM parts p WHERE p.transaction_id = l.id AND p.category_id = ?)' : q.get('loan') ? LOAN_PART : 'NULL';
     const hereArgs = one ? [one] : [];
@@ -211,23 +225,8 @@ const routes: Routes = {
     const whole = category === 'transfer' || q.has('import');
     const total = get<{ n: number; i: number; o: number; mi: number; mo: number }>(db, `SELECT COUNT(*) n, COALESCE(SUM(MAX(a, 0) * c), 0) i, COALESCE(SUM(MIN(a, 0) * c), 0) o, COALESCE(SUM(MAX(a, 0) * (1 - c)), 0) mi, COALESCE(SUM(MIN(a, 0) * (1 - c)), 0) mo
       FROM (SELECT COALESCE(${here}, l.amount) a, ${whole ? '1' : `(${COUNTED})`} c FROM ledger l WHERE ${cond})`, ...hereArgs, ...args)!;
-    const rows = all<LedgerRow>(db, `SELECT ${ROW}, ${PARTS}, ${here} AS here FROM ${LEDGER} WHERE ${cond} GROUP BY l.id ORDER BY l.date DESC, l.time DESC, l.id DESC LIMIT ? OFFSET ?`, ...hereArgs, ...args, ...page(q));
+    const rows = all<LedgerRow>(db, `SELECT ${ROW}, ${PARTS}, ${here} AS here FROM ${LEDGER} WHERE ${cond} GROUP BY l.id ORDER BY ${order} LIMIT ? OFFSET ?`, ...hereArgs, ...args, ...page(q));
     return { rows, total: total.n, moneyIn: total.i, moneyOut: -total.o, movedIn: total.mi, movedOut: -total.mo };
-  },
-  'POST transactions/category': ({ db, b }) => {
-    const id = int(b.id, 'Transaction'), category = categoryOf(db, b.category);
-    const loan = b.loan === undefined || b.loan === null ? b.loan : int(b.loan, 'Loan');
-    if (loan && !get(db, "SELECT 1 FROM accounts WHERE id = ? AND type = 'loan'", loan)) throw new UserError('That loan no longer exists.', 404);
-    if (loan && categoryMap(db).get(category ?? '')?.kind !== 'debt') throw new UserError('Only a debt category can belong to a loan.');
-    const t = get<{ merchant_key: string }>(db, 'SELECT merchant_key FROM transactions WHERE id = ?', id);
-    if (!t) throw new UserError('That transaction no longer exists.', 404);
-    // Its own category is kept for when the split is removed.
-    if (get(db, 'SELECT 1 FROM parts WHERE transaction_id = ?', id)) throw new UserError('This transaction is split. Change its parts instead.');
-    if (oneOf(b.scope, ['once', 'merchant'] as const, 'Scope') === 'once') run(db, 'UPDATE transactions SET own_category = ?, loan_id = ? WHERE id = ?', category, loan ?? null, id);
-    else tx(db, () => {
-      remember(db, t.merchant_key, category, loan);
-      run(db, 'UPDATE transactions SET own_category = NULL, loan_id = NULL WHERE id = ?', id);
-    });
   },
   'POST transactions/note': ({ db, b }) => {
     if (typeof b.note !== 'string' || b.note.length > 500) throw new UserError('A note can have up to 500 characters.');
@@ -288,20 +287,6 @@ const routes: Routes = {
         }
       }
     });
-  },
-  'POST transfers/mark': ({ db, b }) => {
-    // One transaction, or everything from one name that still counts as income or spending.
-    const list = typeof b.key === 'string'
-      ? all<{ id: number; amount: number }>(db, `SELECT l.id, l.amount FROM ledger l WHERE l.merchant_key = ? AND ${UNSORTED}`, b.key)
-      : all<{ id: number; amount: number }>(db, 'SELECT id, amount FROM transactions WHERE id = ?', int(b.id, 'Transaction'));
-    if (!list.length) throw new UserError('That transaction no longer exists.', 404);
-    changed(db, () => {
-      for (const t of list) {
-        run(db, 'DELETE FROM transfers WHERE out_id = ? OR in_id = ?', t.id, t.id);
-        run(db, "INSERT INTO transfers (out_id, in_id, status, kind, reason) VALUES (?, ?, 'confirmed', 'own', 'You marked this as your own transfer')", t.amount < 0 ? t.id : null, t.amount < 0 ? null : t.id);
-      }
-    });
-    return { transfers: list.map((t) => (t.amount < 0 ? [t.id, null] : [null, t.id])) };
   },
 
   'GET recurring': ({ db }) => recurringPage(db, todayJakarta()),

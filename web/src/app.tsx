@@ -11,6 +11,7 @@ import { SignIn } from './signin.tsx';
 import Overview from './pages/overview.tsx';
 
 const Transactions = lazy(() => import('./pages/transactions.tsx'));
+const InOut = lazy(() => import('./pages/in-out.tsx'));
 const Spending = lazy(() => import('./pages/spending.tsx'));
 const Subscriptions = lazy(() => import('./pages/subscriptions.tsx'));
 const Debts = lazy(() => import('./pages/debts.tsx'));
@@ -26,6 +27,9 @@ export interface AppState {
   suggested: number; needs: number; mismatches: number;
 }
 export interface Period { preset: string; from: string; to: string }
+
+/** A button in a message. The message goes away when it is pressed. */
+interface ToastAction { name: string; run: () => void }
 
 interface App {
   state: AppState;
@@ -45,7 +49,7 @@ interface App {
   setAccounts: (a: number[]) => void;
   /** "from=…&to=…&accounts=…" for the current filters. */
   filter: string;
-  toast: (text: string, bad?: boolean) => void;
+  toast: (text: string, bad?: boolean, actions?: ToastAction[]) => void;
 }
 const Context = createContext<App | null>(null);
 export const useApp = () => useContext(Context)!;
@@ -58,6 +62,8 @@ export function useDb<T>(p: string | null) {
 /** In groups, as the side bar shows them. `phone` is the short name of the ones in the bar at the bottom of a phone. */
 export const PAGES: { id: string; name: string; icon: IconName; view: () => ReactNode; group: string; phone?: string }[] = [
   { id: 'overview', name: 'Overview', icon: 'flow', group: '', view: () => <Overview />, phone: 'Overview' },
+  { id: 'income', name: 'Income', icon: 'income', group: '', view: () => <InOut direction="in" /> },
+  { id: 'expenses', name: 'Expenses', icon: 'expense', group: '', view: () => <InOut direction="out" /> },
   { id: 'transactions', name: 'Transactions', icon: 'list', group: '', view: () => <Transactions />, phone: 'Transactions' },
   { id: 'spending', name: 'Spending & budgets', icon: 'bars', group: 'Spending', view: () => <Spending />, phone: 'Spending' },
   { id: 'subscriptions', name: 'Subscriptions', icon: 'repeat', group: 'Spending', view: () => <Subscriptions /> },
@@ -116,11 +122,12 @@ function Shell({ signedOut }: { signedOut: () => void }) {
   const { theme, hidden } = usePrefs(); // every amount on screen follows `hidden`, so the whole page renders again
   const [chosen, setPeriod] = useState<Period | null>(null);
   const [accounts, setAccounts] = useState<number[]>([]);
-  const [toasts, setToasts] = useState<{ id: number; text: string; bad: boolean }[]>([]);
-  const toast = useCallback((text: string, bad = false) => {
+  const [toasts, setToasts] = useState<{ id: number; text: string; bad: boolean; actions: ToastAction[] }[]>([]);
+  const drop = (id: number) => setToasts((t) => t.filter((x) => x.id !== id));
+  const toast = useCallback((text: string, bad = false, actions: ToastAction[] = []) => {
     const id = Math.random();
-    setToasts((t) => [...t.slice(-2), { id, text, bad }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), bad ? 8000 : 4000);
+    setToasts((t) => [...t.slice(-2), { id, text, bad, actions }]);
+    setTimeout(() => drop(id), actions.length ? 10_000 : bad ? 8000 : 4000);
   }, []);
   const setMode = useCallback((m: Mode) => {
     store('mode', m);
@@ -213,7 +220,7 @@ function Shell({ signedOut }: { signedOut: () => void }) {
           </div>
         </div>
       )}
-      <div className="toasts" role="status" aria-live="polite">{toasts.map((t) => <div key={t.id} className={t.bad ? 'toast bad' : 'toast'}>{t.text}</div>)}</div>
+      <div className="toasts" role="status" aria-live="polite">{toasts.map((t) => <div key={t.id} className={t.bad ? 'toast bad' : 'toast'}><span>{t.text}</span>{t.actions.map((a) => <Button key={a.name} kind="text" onClick={() => (drop(t.id), a.run())}>{a.name}</Button>)}</div>)}</div>
     </Context>
   );
 }
@@ -235,6 +242,8 @@ function latestPeriod(s: AppState | null): Period {
 
 /** What an empty page will show, so a new user knows why to come back to it. */
 const LATER: Record<string, string> = {
+  income: 'What you earned, with every payment that came in.',
+  expenses: 'What you paid, with every payment that went out and its category.',
   transactions: 'Every transaction of all your accounts in one list, with the shop and a category.',
   spending: 'What each category costs you, month by month, and whether you stay within a budget.',
   subscriptions: 'Subscriptions, bills and instalments that come back, found by themselves, and which of them became dearer.',

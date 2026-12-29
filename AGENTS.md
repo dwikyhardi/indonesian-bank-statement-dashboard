@@ -58,7 +58,7 @@ not repeat them.
 | --- | --- |
 | `shared/` | Money, dates, categories, and the types of API replies |
 | `server/main.ts`, `http.ts`, `auth.ts`, `paths.ts` | Start-up, request checks and headers, sign-in, data folder |
-| `server/api.ts`, `routes/` | Data routes; `routes/` holds one file per feature (split, categories, cash, backup, trends, goals) |
+| `server/api.ts`, `routes/` | Data routes; `routes/` holds one file per feature (choose, split, categories, cash, backup, trends, goals) |
 | `server/input.ts`, `databases.ts`, `db.ts` | Input checks and shared query parts; the two open databases; the schema and its update steps |
 | `server/import/` | Reading files: `pdf`, `ocr`, `csv`, then `formats` (known banks) or `guess`, `statement` (rows and balance check), `typed` (entries it replaces), `commit` (duplicates, saving) |
 | `server/logic/` | Merchants, transfers, flow, balances, recurring payments, debts, forecast, trends, goals, what changed this month |
@@ -66,6 +66,7 @@ not repeat them.
 | `desktop/launcher.swift`, `scripts/package-mac.ts` | The Mac app: the program around the server, and the script that puts it together |
 | `web/src/` | The pages, in React. Charts are drawn here as SVG |
 | `web/src/ui.tsx`, `list.tsx` | Page parts: heads, tabs, cards, dialogs, filters; and the loading of long lists |
+| `web/src/ledger.tsx`, `tx.tsx`, `choose.tsx` | The list of transactions on Transactions, Income and Expenses; its table; and saving a choice from a row, with Undo |
 | `web/src/money.ts`, `prefs.ts` | How pages write amounts, which hides them when asked; the theme and that choice |
 | `web/src/marks.tsx` | The icon and hue of each category, account and known brand |
 | `web/src/palette.tsx` | Search with ⌘K |

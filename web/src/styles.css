@@ -102,7 +102,7 @@ main .welcome .btn.primary, main .welcome .btn.primary:hover:not(:disabled) { ba
 /* A small card with one amount that leads to its page. */
 /* The number shrinks before it would touch the edge. --n is how many characters it has. */
 .tile { container-type: inline-size; display: grid; align-content: space-between; gap: 6px; color: inherit; text-decoration: none; padding: 18px 20px; transition: box-shadow 0.2s; }
-.tile:hover { box-shadow: var(--float); }
+a.tile:hover { box-shadow: var(--float); }
 .tile > span { display: flex; justify-content: space-between; align-items: center; color: var(--ink-2); font-size: 14px; }
 .tile > b { font-size: clamp(11px, calc(155cqi / var(--n, 12)), 23px); font-weight: 650; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
 .tile > small { color: var(--ink-2); }
@@ -307,26 +307,63 @@ caption { text-align: left; color: var(--ink-2); padding-bottom: 8px; }
 .tag.warn { background: var(--warn-soft); color: var(--warn-ink); }
 .tag.bad { background: var(--bad-soft); color: var(--bad-ink); }
 
-/* Transactions. In a narrow place the account moves under the name and the category under the amount. */
-.tx-list { container-type: inline-size; }
-.tx-list h3 { padding: 20px 0 6px; }
-.tx-list li:first-child h3 { padding-top: 0; }
-.tx { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 1px 14px; align-items: center; text-align: left; border: 0; background: none; padding: 9px 12px; margin: 0 -12px; width: calc(100% + 24px); border-radius: 16px; transition: background 0.12s; }
-.tx:hover { background: var(--sunken); }
-.tx > .mark { grid-row: 1 / 3; }
-.tx > .money { grid-area: 1 / 3; text-align: right; font-weight: 600; }
-.tx-main { grid-row: 1 / 3; display: grid; min-width: 0; }
-.tx-main b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tx-main small, .tx-account { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tx-account { display: none; }
-.tx-cat { grid-area: 2 / 3; justify-self: end; font-size: 13px; color: var(--ink-2); }
-@container (min-width: 720px) {
-  .tx { grid-template-columns: 36px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 150px; gap: 14px; padding-block: 6px; }
-  .tx > .mark { width: 36px; height: 36px; border-radius: 12px; }
-  .tx > *, .tx > .mark, .tx > .money { grid-area: auto; }
-  .tx-account { display: block; font-size: 14px; }
-  .tx-in { display: none; }
-  .tx-cat { justify-self: start; font-size: 14px; color: var(--ink); }
+/* Transactions: a table. In a narrow place each row is two lines: the date and account under the name, the category under the amount. */
+.tx-box { container-type: inline-size; }
+.tx-table { table-layout: fixed; }
+.tx-table :is(th, td) { padding-inline: 10px; }
+.tx-table :is(th, td):first-child { padding-left: 0; }
+.tx-table :is(th, td):last-child { padding-right: 0; }
+.tx-table th:nth-child(1) { width: 106px; }
+.tx-table th:nth-child(3) { width: 25%; padding-left: 20px; }
+.tx-table th:nth-child(4) { width: 19%; }
+.tx-table th:nth-child(5) { width: 142px; }
+.tx-table th:nth-child(6) { width: 44px; }
+.tx-sort { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+.num > .tx-sort { flex-direction: row-reverse; }
+.tx-sort > .icon { opacity: 0; transition: opacity 0.12s, rotate 0.15s; }
+.tx-sort:is(:hover, :focus-visible) > .icon { opacity: 0.5; }
+.tx-table th[aria-sort] { color: var(--ink); }
+[aria-sort] > .tx-sort > .icon { opacity: 1; }
+[aria-sort='ascending'] > .tx-sort > .icon { rotate: 180deg; }
+.tx-order { display: none; }
+.tx { cursor: pointer; transition: background 0.12s; }
+.tx:hover { background: color-mix(in srgb, var(--sunken) 55%, transparent); }
+.tx > td { padding-block: 9px; vertical-align: middle; }
+.tx-date, .tx-account { color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tx-who > div { display: flex; align-items: center; gap: 12px; }
+.tx-main { display: grid; min-width: 0; line-height: 1.35; }
+.tx-main small { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-main small:empty, .tx-in { display: none; }
+.tx-name { min-width: 0; padding: 0; border: 0; background: none; text-align: left; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-sum { text-align: right; font-size: 15px; font-weight: 620; }
+.tx-acts { text-align: right; }
+.tx-acts > .icon-btn { display: grid; width: var(--control-small); height: var(--control-small); margin: -4px 0 -4px auto; }
+/* The category looks like text with its dot until it is pointed at. The whole pill opens the choices. */
+.tx-pick { position: relative; display: inline-flex; max-width: 100%; }
+.tx-pick > i { position: absolute; z-index: 1; left: 11px; top: calc(50% - 4px); width: 8px; height: 8px; border-radius: 50%; pointer-events: none; }
+.tx-pick > .control > select, :is(.card, dialog) .tx-pick > .control > select { field-sizing: content; height: var(--control-small); padding: 0 28px 0 27px; border-radius: 99px; background: none; font-size: 14px; }
+.tx-pick > .control > .tail { right: 8px; opacity: 0.55; }
+.tx-pick > .control > select:hover:enabled, .tx:hover .tx-pick > .control > select { border-color: var(--line-strong); }
+.tx-pick.todo > .control > select { background: var(--warn-soft); color: var(--warn-ink); font-weight: 550; }
+.tx-cat > span:not(.tx-pick) { padding-left: 11px; }
+@container (max-width: 900px) {
+  .tx-table th:nth-child(3) { width: 23%; }
+  .tx-table th:nth-child(4) { width: 15%; }
+}
+@container (max-width: 719px) {
+  .tx-table, .tx-table > tbody { display: block; }
+  .tx-table > thead { display: none; }
+  .tx-order { display: flex; margin-bottom: 8px; }
+  .tx { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .tx:last-child { border-bottom: 0; }
+  .tx > td { padding: 0; border: 0; }
+  .tx > :is(.tx-date, .tx-account, .tx-acts) { display: none; }
+  .tx-who { grid-row: 1 / 3; }
+  .tx-in { display: inline; }
+  .tx-cat { grid-area: 2 / 2; justify-self: end; font-size: 13px; }
+  .tx-pick { max-width: 46cqi; margin-right: -8px; }
+  .tx-pick > .control > select, :is(.card, dialog) .tx-pick > .control > select { padding: 0 24px 0 22px; }
+  .tx-pick > i { left: 8px; }
 }
 .raw { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--sunken); border-radius: var(--radius-m); padding: 11px 13px; overflow-wrap: anywhere; }
 
@@ -351,7 +388,8 @@ dialog.palette { width: min(620px, calc(100vw - 28px)); margin: 12vh auto auto; 
 .palette [role=option][aria-selected='true'] { background: var(--sunken); }
 .palette [aria-selected='true'] .mark.plain { background: var(--surface); }
 .toasts { position: fixed; z-index: 60; bottom: 26px; left: 50%; translate: -50% 0; display: grid; gap: 8px; width: max-content; max-width: calc(100vw - 28px); }
-.toast { background: var(--ink); color: var(--page); padding: 11px 20px; border-radius: 99px; font-size: 14px; font-weight: 550; box-shadow: var(--float); animation: enter 0.3s var(--ease); }
+.toast { background: var(--ink); color: var(--page); padding: 11px 20px; border-radius: 99px; font-size: 14px; font-weight: 550; box-shadow: var(--float); animation: enter 0.3s var(--ease); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 16px; }
+.toast .btn.text, .toast .btn.text:hover:not(:disabled) { color: inherit; font-weight: 650; }
 .toast.bad { background: var(--bad); color: #fff; border-radius: 18px; }
 
 @media (max-width: 1080px) {
@@ -416,9 +454,6 @@ dialog.palette { width: min(620px, calc(100vw - 28px)); margin: 12vh auto auto; 
 @media (max-width: 350px) {
   .topbar-logo { display: none; }
   h1 { font-size: 26px; }
-  .tx { column-gap: 10px; }
-  .tx > .mark { width: 32px; height: 32px; border-radius: 11px; }
-  .tx { grid-template-columns: 32px minmax(0, 1fr) auto; }
-  .tx-main b { white-space: normal; }
+  .tx-name { white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::backdrop { animation-duration: 0.01ms !important; animation-delay: 0s !important; transition: none !important; } }

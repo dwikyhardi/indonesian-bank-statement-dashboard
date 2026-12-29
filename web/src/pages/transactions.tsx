@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import type { LedgerRow } from '../../../shared/api.ts';
 import { CATEGORY } from '../../../shared/categories.ts';
 import { formatDate } from '../../../shared/dates.ts';
 import { formatIDR } from '../money.ts';
 import { AccountMark, CategoryMark, hueOf, Mark } from '../marks.tsx';
-import { chosenMerchant, go, useApp, useDb, useParams, Welcome } from '../app.tsx';
-import { Count, ListEnd, useRows, useShown } from '../list.tsx';
+import { go, useApp, useDb, useParams, Welcome } from '../app.tsx';
+import { Count, ListEnd, useShown } from '../list.tsx';
 import { AddEntry } from '../entry.tsx';
-import { TxList } from '../tx.tsx';
-import { Bar, Button, Card, CategorySelect, Chip, Empty, Filters, Fold, Icon, Input, Money, Notice, PageHead, Spinner, Stale, Tabs, Views } from '../ui.tsx';
+import { Ledger } from '../ledger.tsx';
+import { Bar, Button, Card, CategorySelect, Chip, Empty, Filters, Fold, Icon, Money, Notice, PageHead, Spinner, Tabs, Views } from '../ui.tsx';
 import './transactions.css';
 
 export default function Transactions() {
@@ -20,7 +19,7 @@ export default function Transactions() {
     <>
       <PageHead title="Transactions" help={HELP}><AddEntry /></PageHead>
       <Tabs label="Transactions" tabs={[{ id: 'all', name: 'All' }, { id: 'needs', name: 'Needs a category', count: state.needs, todo: true }, { id: 'transfers', name: 'Transfers', count: state.suggested, todo: true }]}>
-        {(tab) => tab === 'all' ? <All key={params.toString()} params={params} /> : tab === 'needs' ? <Needs /> : <Transfers />}
+        {(tab) => tab === 'all' ? <>{!params.has('import') && !params.has('loan') && <Filters />}<Ledger key={params.toString()} params={params} /></> : tab === 'needs' ? <Needs /> : <Transfers />}
       </Tabs>
     </>
   );
@@ -28,6 +27,8 @@ export default function Transactions() {
 
 const HELP = (
   <>
+    <h3>Sorting a transaction</h3>
+    <p>Choose a category in its row. It counts for every transaction of that merchant, past and future, unless you choose Only this one in the message that follows. The button with two arrows says that it is your own transfer, or that it is not. On a narrow screen, Own transfer is the first choice in the list of categories. Select the row for everything else.</p>
     <h3>Entries you add</h3>
     <p>Add entry is for cash, and for a payment no statement shows yet. In an account with statements it counts until the next statement comes. Then the statement row takes its place and keeps its category and note, and the import asks about entries it cannot find.</p>
     <p>Once a cash account is set up, ATM withdrawals from its start day move into it and stop counting as spending. What you add there counts instead.</p>
@@ -44,51 +45,6 @@ const HELP = (
     <p>Open a transaction and choose Split to spread it over several categories, for example one supermarket bill for groceries and household things. The parts must add up to the whole amount.</p>
   </>
 );
-
-function All({ params }: { params: URLSearchParams }) {
-  const { filter, state } = useApp();
-  const [text, setText] = useState(params.get('q') ?? '');
-  const [q, setQ] = useState(text);
-  const [category, setCategory] = useState(params.get('category') ?? '');
-  useEffect(() => {
-    const t = setTimeout(() => setQ(text.trim()), 250);
-    return () => clearTimeout(t);
-  }, [text]);
-  const merchant = params.has('merchant') ? chosenMerchant.get() : null, statement = params.get('import'), loan = params.get('loan');
-  // These show whole, whatever period is chosen for the rest of the app.
-  const whole = statement || loan;
-  const extra = new URLSearchParams({ ...(q && { q }), ...(category && { category }), ...(merchant && { merchant }), ...(statement && { import: statement }), ...(loan && { loan }) });
-  const { list, error, loading, reload, end } = useRows<LedgerRow, { moneyIn: number; moneyOut: number; movedIn: number; movedOut: number }>(`transactions?${whole ? '' : `${filter}&`}${extra}`);
-  const tools = (
-    <>
-      <CategorySelect hidden value={category} onChange={(id) => setCategory(id ?? '')} none="All categories" options={[['none', 'Needs a category'], ['transfer', 'Own transfers']]} />
-      <Input className="txs-search" type="search" aria-label="Search" before={<Icon name="search" size={16} />} placeholder="Name or amount" value={text} onChange={(e) => setText(e.target.value)} />
-      {(merchant || whole) && <Button icon="close" onClick={() => go('transactions')}>{merchant ? `Only ${list?.rows[0]?.merchant ?? 'one merchant'}` : loan ? `Only payments of ${state.accounts.find((a) => String(a.id) === loan)?.name ?? 'one loan'}` : 'Only one statement'}</Button>}
-    </>
-  );
-  return (
-    <>
-      {whole ? <div className="filters">{tools}</div> : <Filters>{tools}</Filters>}
-      {error && <Notice tone="bad" action={<Button onClick={reload}>Try again</Button>}>{error}</Notice>}
-      {list ? (
-        <Card>
-          <Stale when={loading}>
-            <div className="txs-sum" role="status">
-              <p><Count shown={list.rows.length} total={list.total} one="transaction" />{list.movedIn + list.movedOut > 0 && <span className="muted">Own transfers not counted: {formatIDR(list.movedIn)} in, {formatIDR(list.movedOut)} out</span>}</p>
-              <dl>
-                <div className="txs-in"><dt>In</dt><dd><Money value={list.moneyIn} /></dd></div>
-                <div className="txs-out"><dt>Out</dt><dd><Money value={list.moneyOut} /></dd></div>
-              </dl>
-              {list.moneyIn + list.moneyOut > 0 && <div className="txs-bar" aria-hidden="true">{([['in', list.moneyIn], ['out', list.moneyOut]] as const).map(([way, v]) => v > 0 && <i key={way} className={`txs-${way}`} style={{ '--v': v } as CSSProperties} />)}</div>}
-            </div>
-            <TxList rows={list.rows} empty="Nothing matches. Try a longer period or fewer filters." />
-            <ListEnd {...end} />
-          </Stale>
-        </Card>
-      ) : !error && <Spinner />}
-    </>
-  );
-}
 
 interface Group { keys: string[]; names: string[]; name: string; count: number; spent: number; received: number; last: string; sample: string; person: boolean }
 /** `own` holds the marked transactions as [out, in] pairs, which is what undoing them needs. */
@@ -169,11 +125,12 @@ function Needs() {
           const income = g.received > g.spent;
           const quick = (income ? QUICK.income : g.person ? QUICK.person : QUICK.shop).filter((c) => !state.categories.find((x) => x.id === c)?.hidden);
           const picks = quick.map((c) => ({ id: c, on: picked === c, name: SHORT[c] && name(c) === CATEGORY.get(c)?.name ? SHORT[c] : name(c), act: () => choose(g, picked === c ? null : c) }));
-          if (g.person) picks.push({ id: 'own', on: own, name: 'Own transfer', act: () => settle(g, async () => {
+          const markOwn = () => settle(g, async () => {
             if (own) return clearOwn(g).then(() => null);
             if (picked) await send('merchants/category', { keys: g.keys, category: null });
-            return { own: (await send<{ transfers: [number | null, number | null][] }>('transfers/mark', { key: g.keys[0] })).transfers };
-          }) });
+            return { own: (await send<{ transfers: [number | null, number | null][] }>('transfers/mark', { keys: g.keys })).transfers };
+          });
+          if (g.person) picks.push({ id: 'own', on: own, name: 'Own transfer', act: markOwn });
           const onKeyDown = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).tagName === 'SELECT') return;
             const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], pick = picks[Number(e.key) - 1];
@@ -189,7 +146,7 @@ function Needs() {
               </div>
               <div className="sort-pick" role="group" aria-label={`Category for ${g.name}`}>
                 {picks.map((p, i) => <Chip key={p.id} aria-pressed={p.on} aria-keyshortcuts={String(i + 1)} onClick={p.act}><i className={p.id === 'own' ? 'sort-key moved' : 'sort-key'} data-key={i + 1} style={{ '--c': p.id === 'own' ? 'currentColor' : hueOf(p.id) } as CSSProperties} aria-hidden="true" />{p.name}</Chip>)}
-                <CategorySelect value={picked && !quick.includes(picked) ? picked : null} none="More…" label={`Other category for ${g.name}`} onChange={(c) => c && choose(g, c)} />
+                <CategorySelect value={own && !g.person ? 'own' : picked && !quick.includes(picked) ? picked : null} none="More…" label={`Other category for ${g.name}`} options={g.person ? [] : [['own', 'Own transfer']]} onChange={(c) => c && (c === 'own' ? markOwn() : choose(g, c))} />
               </div>
               <div className="sort-sum">
                 {g.spent > 0 && <span className="money">{formatIDR(g.spent)} out</span>}
