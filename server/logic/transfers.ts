@@ -22,8 +22,8 @@ const NOBODY = new Set(['TRANSFER', 'UNKNOWN', 'CASH DEPOSIT', 'CASH WITHDRAWAL'
 const phrase = (s: string) => ` ${s.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim()} `;
 const CAN_SEND = new Set(['transfer', 'card-payment', 'wallet', 'cash', null]);
 const CAN_RECEIVE = new Set(['transfer', 'card-payment', 'cash', 'refund', null]);
-/** Says by itself that it is a top-up or a card payment, so it never counts, with or without its other side. */
-const recognised = (l: Leg) => l.hint === 'wallet' || l.hint === 'card-payment' || (l.type === 'ewallet' && l.amount > 0 && TOPUP.test(l.description));
+/** Says by itself that it is a top-up, a card payment or a move to or from a pocket, so it never counts, with or without its other side. */
+const recognised = (l: Leg) => l.hint === 'pocket' || l.hint === 'wallet' || l.hint === 'card-payment' || (l.type === 'ewallet' && l.amount > 0 && TOPUP.test(l.description));
 
 /**
  * Rebuilds every pairing the user has not decided on. Confirmed and rejected pairs stay as they are.
@@ -34,6 +34,11 @@ const recognised = (l: Leg) => l.hint === 'wallet' || l.hint === 'card-payment' 
 export function matchTransfers(db: Db): void {
   run(db, "DELETE FROM transfers WHERE status IN ('auto','suggested')");
   moveCash(db);
+  // A pocket is inside its own account, so no other account can hold the other side. A pair confirmed before the app
+  // knew that comes apart: the other side keeps the user's answer, and can still find the side it belongs to.
+  for (const [pocket, other] of [['in_id', 'out_id'], ['out_id', 'in_id']])
+    run(db, `UPDATE transfers SET ${pocket} = NULL, reason = 'You decided this; the other side was a move to or from a pocket'
+      WHERE status = 'confirmed' AND ${other} IS NOT NULL AND ${pocket} IN (SELECT id FROM transactions WHERE hint = 'pocket')`);
   // A withdrawal and the cash it became are paired already, and with nothing else.
   const legs = all<Leg>(db,
     `SELECT t.id, t.account_id, a.type, a.institution, t.date, t.time, t.description, t.amount, t.hint, t.merchant_key
@@ -150,7 +155,8 @@ export function matchTransfers(db: Db): void {
   for (const l of legs) {
     if (settled.has(l.id) || half.has(l.id) || counted.has(l.id)) continue;
     const [o, i] = l.amount < 0 ? [l.id, null] : [null, l.id];
-    if (l.hint === 'wallet') add.run(o, i, 'auto', 'wallet', l.amount < 0 ? 'Wallet top-up; that wallet is not imported' : 'Wallet top-up that was returned');
+    if (l.hint === 'pocket') add.run(o, i, 'auto', 'own', l.amount < 0 ? 'Into a pocket of this account' : 'Out of a pocket of this account');
+    else if (l.hint === 'wallet') add.run(o, i, 'auto', 'wallet', l.amount < 0 ? 'Wallet top-up; that wallet is not imported' : 'Wallet top-up that was returned');
     else if (l.hint === 'card-payment') add.run(o, i, 'auto', 'card', l.amount < 0 ? 'Card payment; the matching card entry is not imported' : l.type === 'credit' ? 'Card payment from an account that is not imported' : 'Card payment that was returned');
     else if (l.hint === 'transfer' && !used.has(l.id) && ownNames.has(l.merchant_key)) add.run(o, i, 'suggested', 'own', 'Names the same person as your other own transfers');
   }

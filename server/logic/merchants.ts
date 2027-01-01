@@ -3,9 +3,9 @@
 import type { ISODate } from '../../shared/dates.ts';
 
 /** Bump when the rules change: stored transactions are then re-read once at start-up. */
-export const RULES_VERSION = 2;
+export const RULES_VERSION = 4;
 
-export type Hint = 'transfer' | 'wallet' | 'card-payment' | 'cash' | 'purchase' | 'fee' | 'interest' | 'refund' | null;
+export type Hint = 'transfer' | 'wallet' | 'card-payment' | 'cash' | 'pocket' | 'purchase' | 'fee' | 'interest' | 'refund' | null;
 
 export interface Identity {
   /** Stable key that all visits to the same merchant share. */
@@ -97,6 +97,9 @@ const TRANSFER = /\bTRSF\b|BI-?FAST|\bTRF\b|TRANSFER|REMITTANCE|DANA MASUK|DANA 
 const VIRTUAL_ACCOUNT = /\/WS\w+ \d{4,6}\/[A-Z]/i;
 export const TOPUP = /TOP ?-?UP|ISI ULANG|\bISI SALDO\b/i;
 
+/** blu keeps savings pockets inside the account. A note or a pocket's own name can say anything, so only the bank's opening words count. */
+const POCKET = /^(DANA MASUK DARI|TRANSFER DANA KE) BLU ?SAVING\b/i;
+
 const REFUND = /REFUND|REVERSAL|KOREKSI|PENGEMBALIAN/i;
 
 // Bank wording around the part that names the other side. Refund wording goes first: money that
@@ -130,11 +133,14 @@ const CITY = /\b(JAKARTA|JAKSEL|JAKBAR|JAKTIM|JAKPUS|JAKUT|KOTA|KAB|KABUPATEN|TA
 
 const MONTH = /^(JAN(UARI|UARY)?|FEB(RUARI|RUARY)?|MAR(ET|CH)?|APR(IL)?|MEI|MAY|JUN[IE]?|JUL[IY]?|AGU(STUS)?|AUG(UST)?|SEPT?(EMBER)?|O[KC]T(OBER)?|NOV(EMBER)?|DE[SC](EMBER)?)$/i;
 
-const title = (s: string) => s.toLowerCase().replace(/(^|[\s\-/(.])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
+/** Names that are letters, not words. */
+const LETTERS = /\b(Kfc|Spbu|Pln|Bca|Bri|Bni|Btn|Rs|Rsud|Rsia|Bpjs|Mrt|Krl|Lrt|Pdam|Ud|Cv|Pt|Atm|Bbq)\b/g;
+const title = (s: string) => (s.replace(/^[\s\-/.,&]+|[\s\-/,&]+$/g, '') || s).toLowerCase().replace(/(^|[\s\-/(.])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()).replace(LETTERS, (w) => w.toUpperCase());
 
 export function identify(description: string, amount: number, creditCard = false, date?: ISODate): Identity {
   // Some terminals print "IDM_K123_NAME": underscores separate words.
   const d = description.replace(/[_\s]+/g, ' ').trim();
+  if (POCKET.test(d)) return { key: 'BLUSAVING', name: 'bluSaving', category: null, hint: 'pocket', instalment: null };
   const inst = /(?:^|\D)(\d{1,2}) ?(?:\/|OF|DARI|KE) ?(\d{1,2})(?!\d|\/)/i.exec(
     /CICILAN|INSTAL|ANGSURAN|CCL\b/i.test(d) || creditCard ? d.replace(/\d{1,2}\/\d{1,2}\/\d{2,4}|(TGL|TANGGAL) ?:? ?\d\d\/\d\d/gi, '') : '');
   const no = Number(inst?.[1]), of = Number(inst?.[2]);

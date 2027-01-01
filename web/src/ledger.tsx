@@ -8,7 +8,7 @@ import { TxList } from './tx.tsx';
 import { Button, Card, CategorySelect, Icon, Input, Money, Notice, Spinner, Stale } from './ui.tsx';
 import './ledger.css';
 
-export interface Sums { moneyIn: number; moneyOut: number; movedIn: number; movedOut: number }
+export interface Sums { moneyIn: number; moneyOut: number; movedIn: number; movedOut: number; pockets: number }
 
 /** `params` choose one merchant, statement or loan. These two last show whole, whatever period is chosen for the rest of the app. */
 export function Ledger({ direction, params = new URLSearchParams() }: { direction?: 'in' | 'out'; params?: URLSearchParams }) {
@@ -31,7 +31,7 @@ export function Ledger({ direction, params = new URLSearchParams() }: { directio
       {error && <Notice tone="bad" action={<Button onClick={reload}>Try again</Button>}>{error}</Notice>}
       <Card>
         <div className="led-head">
-          <p role="status">{list && <><Count shown={list.rows.length} total={list.total} one="transaction" />{direction && <Money value={total!} strong />}{list.movedIn + list.movedOut > 0 && <span className="muted">Own transfers not counted: {formatIDR(list.movedIn)} in, {formatIDR(list.movedOut)} out</span>}</>}</p>
+          <p role="status">{list && <><Count shown={list.rows.length} total={list.total} one="transaction" />{direction && <Money value={total!} strong />}{list.movedIn + list.movedOut > 0 && <span className="muted">Own transfers not counted: {formatIDR(list.movedIn)} in, {formatIDR(list.movedOut)} out</span>}{list.pockets > 0 && <Button kind="text" onClick={() => setCategory('transfer')}>{list.pockets} {list.pockets === 1 ? 'pocket move' : 'pocket moves'} hidden</Button>}</>}</p>
           <div className="filters">
             {(merchant || whole) && <Button icon="close" onClick={() => go('transactions')}>{merchant ? `Only ${list?.rows[0]?.merchant ?? 'one merchant'}` : loan ? `Only payments of ${state.accounts.find((a) => String(a.id) === loan)?.name ?? 'one loan'}` : 'Only one statement'}</Button>}
             <CategorySelect hidden value={category} onChange={(id) => setCategory(id ?? '')} none="All categories" options={[['none', 'Needs a category'], ...(direction ? [] : [['transfer', 'Own transfers'] as [string, string]])]} />

@@ -2,6 +2,7 @@ import { addDays } from '../../shared/dates.ts';
 import { sum } from '../../shared/money.ts';
 import { all, get, getSetting, run, tx, type Db } from '../db.ts';
 import { identify } from '../logic/merchants.ts';
+import { shareNames } from '../logic/names.ts';
 import { matchTransfers } from '../logic/transfers.ts';
 import { coversFrom, typedEntries } from './typed.ts';
 import { ImportError, type Statement, type StatementRow, type TypedChoice } from './types.ts';
@@ -145,6 +146,7 @@ export function commitImport(db: Db, input: CommitInput): CommitResult {
       } else out.leftOut++;
     });
     run(db, 'UPDATE imports SET rows_new = ?, rows_known = ?, rows_left_out = ? WHERE id = ?', out.added, out.known, out.leftOut, importId);
+    shareNames(db);
     matchTransfers(db);
     return out;
   });

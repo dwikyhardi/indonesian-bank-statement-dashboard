@@ -111,7 +111,7 @@ function Hero({ t }: { t: FlowTotals }) {
 /** Every part of the sum, so the result can be checked by hand. */
 function Sum({ t, name, onClose }: { t: FlowTotals; name: string; onClose: () => void }) {
   const parts = ([
-    ['Income', t.income], ['Refunds', t.refunds], ['Moved in from accounts not shown', t.movedIn], ['Spending', -t.spending], ['Fees and interest', -t.fees], ['Debt payments', -t.debt], ['Set aside in savings and investments', -t.invested], ['Moved to accounts not shown', -t.movedOut],
+    ['Income', t.income], ['Refunds', t.refunds], ['Moved in from pockets or accounts not shown', t.movedIn], ['Spending', -t.spending], ['Fees and interest', -t.fees], ['Debt payments', -t.debt], ['Set aside in savings and investments', -t.invested], ['Moved to pockets or accounts not shown', -t.movedOut],
   ] as [string, number][]).filter(([, v]) => v !== 0);
   return (
     <Dialog title="How this adds up" sub={name} onClose={onClose}>

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { CATEGORIES, type CategoryKind, type StoredCategory } from '../shared/categories.ts';
 import { identify, RULES_VERSION } from './logic/merchants.ts';
+import { shareNames } from './logic/names.ts';
 import { matchTransfers } from './logic/transfers.ts';
 
 export type Db = DatabaseSync;
@@ -232,6 +233,7 @@ function reidentify(db: Db) {
       run(db, 'INSERT OR IGNORE INTO recurring_marks SELECT ?, direction, verdict FROM recurring_marks WHERE merchant_key = ?', to, from);
     }
     setSetting(db, 'rules', String(RULES_VERSION));
+    shareNames(db);
     matchTransfers(db);
   });
 }

@@ -12,7 +12,7 @@ const CADENCES = [
 ] as const;
 export const CADENCE_NAMES = CADENCES.map((c) => c.name);
 /** Entries of the ledger `l` that can be a regular payment. Instalments end on their own, and the others belong to something else. */
-export const REPEATS = "l.instalment_no IS NULL AND COALESCE(l.hint, '') NOT IN ('fee','interest','cash','card-payment','wallet')";
+export const REPEATS = "l.instalment_no IS NULL AND COALESCE(l.hint, '') NOT IN ('fee','interest','cash','card-payment','wallet','pocket')";
 
 export const median = (list: number[]): number => {
   const s = [...list].sort((a, b) => a - b);

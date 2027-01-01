@@ -28,6 +28,8 @@ A statement only counts as checked when opening balance + all rows = closing bal
 - The PDF prints `Saldo Awal` and `Saldo Akhir` at the top of page 1 and again at the end. The month is
   under `Periode / Period`.
 - The CSV and the PDF of the same month hold the same transactions. Importing both adds nothing twice.
+- `Dana Masuk dari bluSaving` and `Transfer Dana ke bluSaving` at the start of the details are moves from and to a
+  pocket inside the account. The name of the pocket follows. The balance in the pocket is not printed.
 
 ### BCA account
 

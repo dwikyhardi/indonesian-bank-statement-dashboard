@@ -72,6 +72,11 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   user again. Later ones need the exact amount, at most a day apart, and both names, in either direction.
   The names may stand next to a note. It lasts as long as
   one confirmed transfer between the two is left.
+- **A pocket is part of its account** (bluSaving). The statement shows only the account's side of a move, so no other
+  account can hold the other one: it is applied by itself, never paired, and hidden in the list of transactions
+  unless own transfers, a search, a merchant or one statement is asked for. The list says how many are hidden, and
+  the chart shows them as Pockets. A pair confirmed before this rule comes apart, and the other side keeps the
+  user's answer. The balance in a pocket is not on the statement, so the app does not know it.
 - **A card payment or wallet top-up never counts, even while a pair with it is only suggested.**
   Refusing such a pair puts the other side back into the totals, not the payment itself.
 - **What the user said about a transfer stays when the other side is removed.** The side that is left
@@ -182,6 +187,11 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   merchants. They are fast, the same every time, and need no AI. The user's corrections win, and
   follow a merchant when new rules give it another key. A word with two meanings, such as "dana"
   (a wallet, and the word for money) or "fee", needs more wording around it before a rule uses it.
+- **An import gives one shop one name** (`server/logic/names.ts`), in code, because the app makes no outside requests. A
+  branch gets the name the user shortened another branch to, when that name has two words or more. A cut-off name
+  gets the full one when two whole words stand before the cut, only one shop fits and the cut word has no digit.
+  When in doubt it stays as printed. Only the name shown changes, never the key, a name the user gave, or the name
+  of a person.
 - **`@napi-rs/canvas` is a dependency of its own**, because scans cannot be read without it. `pdfjs-dist`
   only brings it along as an optional package.
 - **Buttons, boxes, toggles and folds come from `web/src/controls.tsx`.** A control does not take its

@@ -15,7 +15,7 @@ export interface FlowQuery {
 
 interface Entry { id: number; account_id: number; amount: number; category: string | null; merchant_key: string; merchant: string; hint: string | null }
 interface Pair {
-  id: number; kind: 'own' | 'card' | 'wallet';
+  id: number; kind: 'own' | 'card' | 'wallet' | 'pocket';
   out_id: number | null; out_account: number | null; out_date: string | null; out_amount: number | null;
   in_id: number | null; in_account: number | null; in_date: string | null; in_amount: number | null;
 }
@@ -26,6 +26,7 @@ const OUTSIDE = {
   wallet: 'E-wallets not imported',
   card: 'Cards not imported',
   own: 'Own accounts not imported',
+  pocket: 'Pockets',
 } as const;
 const HUB = 'a:all';
 
@@ -54,7 +55,7 @@ function draft(db: Db, q: FlowQuery) {
 
   // 1. Transfers between own accounts. They are never income or spending.
   const pairs = all<Pair>(db,
-    `SELECT x.id, x.kind, o.id out_id, o.account_id out_account, o.date out_date, o.amount out_amount, i.id in_id, i.account_id in_account, i.date in_date, i.amount in_amount
+    `SELECT x.id, IIF((o.id IS NULL OR i.id IS NULL) AND COALESCE(o.hint, i.hint) = 'pocket', 'pocket', x.kind) kind, o.id out_id, o.account_id out_account, o.date out_date, o.amount out_amount, i.id in_id, i.account_id in_account, i.date in_date, i.amount in_amount
      FROM transfers x LEFT JOIN transactions o ON o.id = x.out_id LEFT JOIN transactions i ON i.id = x.in_id WHERE x.status IN ('auto','confirmed')`);
   const isTransfer = new Set<number>();
   const cells = new Map<string, { account: number; category: string | null; key: string; merchant: string; income: boolean; net: number; ids: Set<number> }>();
@@ -84,7 +85,7 @@ function draft(db: Db, q: FlowQuery) {
     } else if (p.out_id) {
       if (inPeriod(p.out_date!) && chosen.has(p.out_account!)) link(hub(), node(`x:to-${p.kind}`, OUTSIDE[p.kind], 'category', p.kind === 'card' ? 'debt' : 'own'), -p.out_amount!, [p.out_id]);
     } else if (p.in_id) {
-      if (inPeriod(p.in_date!) && chosen.has(p.in_account!)) link(node(`x:from-${p.kind}`, p.kind === 'wallet' ? OUTSIDE.wallet : OUTSIDE.own, 'source', 'own'), hub(), p.in_amount!, [p.in_id]);
+      if (inPeriod(p.in_date!) && chosen.has(p.in_account!)) link(node(`x:from-${p.kind}`, p.kind === 'card' ? OUTSIDE.own : OUTSIDE[p.kind], 'source', 'own'), hub(), p.in_amount!, [p.in_id]);
     }
   }
 

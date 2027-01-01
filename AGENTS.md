@@ -61,7 +61,7 @@ not repeat them.
 | `server/api.ts`, `routes/` | Data routes; `routes/` holds one file per feature (choose, split, categories, cash, backup, trends, goals) |
 | `server/input.ts`, `databases.ts`, `db.ts` | Input checks and shared query parts; the two open databases; the schema and its update steps |
 | `server/import/` | Reading files: `pdf`, `ocr`, `csv`, then `formats` (known banks) or `guess`, `statement` (rows and balance check), `typed` (entries it replaces), `commit` (duplicates, saving) |
-| `server/logic/` | Merchants, transfers, flow, balances, recurring payments, debts, forecast, trends, goals, what changed this month |
+| `server/logic/` | Merchants, their shared names, transfers, flow, balances, recurring payments, debts, forecast, trends, goals, what changed this month |
 | `server/demo.ts`, `demo-files.ts` | Made-up data and made-up sample files |
 | `desktop/launcher.swift`, `scripts/package-mac.ts` | The Mac app: the program around the server, and the script that puts it together |
 | `web/src/` | The pages, in React. Charts are drawn here as SVG |

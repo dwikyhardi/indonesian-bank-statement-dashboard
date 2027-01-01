@@ -214,6 +214,11 @@ const routes: Routes = {
     if (q.get('merchant')) add('l.merchant_key = ?', q.get('merchant')!.slice(0, 200));
     if (q.get('loan')) add(LOAN_PAID, int(q.get('loan'), 'Loan'));
     if (q.get('import')) add('EXISTS (SELECT 1 FROM import_rows r WHERE r.transaction_id = l.id AND r.import_id = ?)', int(q.get('import'), 'Import'));
+    // Moves to and from a pocket say nothing about money coming in or going out, so they show only where they are asked for. The reply says how many are left out.
+    const POCKETS = `l.hint = 'pocket' AND NOT ${COUNTED}`;
+    const tidy = !text && category !== 'transfer' && !q.has('import') && !q.has('merchant');
+    const pockets = tidy ? get<{ n: number }>(db, `SELECT COUNT(*) n FROM ledger l WHERE ${where.join(' AND ')} AND ${POCKETS}`, ...args)!.n : 0;
+    if (tidy) add(`(${POCKETS}) IS NOT 1`);
     const cond = where.join(' AND ');
     // "-" in front turns the order around. Rows that are equal keep the newest first, so pages always join up.
     const sort = q.get('sort') ?? '-date', by = oneOf(sort.replace(/^-/, ''), ['date', 'merchant', 'category', 'account', 'amount'] as const, 'Sort'), way = sort.startsWith('-') ? 'DESC' : 'ASC';
@@ -226,7 +231,7 @@ const routes: Routes = {
     const total = get<{ n: number; i: number; o: number; mi: number; mo: number }>(db, `SELECT COUNT(*) n, COALESCE(SUM(MAX(a, 0) * c), 0) i, COALESCE(SUM(MIN(a, 0) * c), 0) o, COALESCE(SUM(MAX(a, 0) * (1 - c)), 0) mi, COALESCE(SUM(MIN(a, 0) * (1 - c)), 0) mo
       FROM (SELECT COALESCE(${here}, l.amount) a, ${whole ? '1' : `(${COUNTED})`} c FROM ledger l WHERE ${cond})`, ...hereArgs, ...args)!;
     const rows = all<LedgerRow>(db, `SELECT ${ROW}, ${PARTS}, ${here} AS here FROM ${LEDGER} WHERE ${cond} GROUP BY l.id ORDER BY ${order} LIMIT ? OFFSET ?`, ...hereArgs, ...args, ...page(q));
-    return { rows, total: total.n, moneyIn: total.i, moneyOut: -total.o, movedIn: total.mi, movedOut: -total.mo };
+    return { rows, total: total.n, moneyIn: total.i, moneyOut: -total.o, movedIn: total.mi, movedOut: -total.mo, pockets };
   },
   'POST transactions/note': ({ db, b }) => {
     if (typeof b.note !== 'string' || b.note.length > 500) throw new UserError('A note can have up to 500 characters.');
@@ -264,6 +269,7 @@ const routes: Routes = {
       `SELECT x.id, x.status, x.kind, x.reason, o.id out_id, o.account_id out_account, o.date out_date, o.description out_text, o.amount out_amount,
               i.id in_id, i.account_id in_account, i.date in_date, i.description in_text, i.amount in_amount
        FROM transfers x LEFT JOIN transactions o ON o.id = x.out_id LEFT JOIN transactions i ON i.id = x.in_id
+       WHERE x.status = 'rejected' OR COALESCE(o.hint, '') <> 'pocket' AND COALESCE(i.hint, '') <> 'pocket' -- these need no other side and no answer
        ORDER BY CASE x.status WHEN 'suggested' THEN 0 ELSE 1 END, COALESCE(o.date, i.date) DESC, x.id DESC`);
     return rows;
   },
