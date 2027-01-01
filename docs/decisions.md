@@ -190,7 +190,7 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   merchants. They are fast, the same every time, and need no AI. The user's corrections win, and
   follow a merchant when new rules give it another key. A word with two meanings, such as "dana"
   (a wallet, and the word for money) or "fee", needs more wording around it before a rule uses it.
-- **An import gives one shop one name** (`server/logic/names.ts`), in code, because the app makes no outside requests. A
+- **An import or a rename gives one shop one name** (`server/logic/names.ts`), in code, because the app makes no outside requests. A
   branch gets the name the user shortened another branch to, when that name has two words or more. A cut-off name
   gets the full one when two whole words stand before the cut, only one shop fits and the cut word has no digit.
   When in doubt it stays as printed. Only the name shown changes, never the key, a name the user gave, or the name

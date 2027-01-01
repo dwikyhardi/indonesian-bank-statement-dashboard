@@ -5,7 +5,7 @@ import { all, type Db } from '../db.ts';
 const words = (s: string) => s.toUpperCase().split(' ').filter((w) => /[A-Z]{2}|\d/.test(w));
 const startsWith = (long: string[], short: string[]) => short.length < long.length && short.every((w, i) => w === long[i]);
 
-/** Runs after an import and after the rules changed. People are left alone: two of them can differ in the last letters only. */
+/** Runs after an import, after a rename and after the rules changed. People are left alone: two of them can differ in the last letters only. */
 export function shareNames(db: Db): void {
   const shops = all<{ key: string; given: string | null; shown: string }>(db,
     `SELECT t.merchant_key AS key, m.name AS given, MIN(t.merchant) AS shown FROM transactions t LEFT JOIN merchants m ON m.key = t.merchant_key

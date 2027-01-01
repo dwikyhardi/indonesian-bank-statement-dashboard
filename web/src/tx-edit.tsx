@@ -82,7 +82,7 @@ export function EditTx({ row, onClose }: { row: LedgerRow; onClose: () => void }
         <div className="txe-raw"><dt>{row.entered ? 'As you entered it' : 'On the statement'}</dt><dd className="raw">{row.description}</dd></div>
       </dl>
       <EntryActions row={row} onClose={onClose} />
-      <Field label="Merchant" hint="Renames every transaction of this merchant."><Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
+      <Field label="Merchant" hint="Renames every transaction of this merchant. A shorter name of two words or more also goes to its other branches."><Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Field>
       <Field label="Note"><Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></Field>
       <footer className="row end txe-foot"><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} onClick={save}>Save</Button></footer>
     </Drawer>

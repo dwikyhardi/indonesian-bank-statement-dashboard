@@ -20,6 +20,7 @@ import { listAccounts, netWorth } from './logic/balances.ts';
 import { comparePlans, minimum } from './logic/debt.ts';
 import { buildFlow, flowTransactions } from './logic/flow.ts';
 import { forecast } from './logic/forecast.ts';
+import { shareNames } from './logic/names.ts';
 import { CADENCE_NAMES, recurringPage } from './logic/recurring.ts';
 import { dataDir, ensureDataDir } from './paths.ts';
 import { accountList, amountOf, categoryOf, changed, COUNTED, date, flowQuery, int, LEDGER, LOAN_PAID, LOAN_PART, oneOf, page, remember, ROW, str, TYPES, UNSORTED, UserError, type Body, type Ctx, type Mode, type Routes } from './input.ts';
@@ -244,7 +245,11 @@ const routes: Routes = {
     tx(db, () => keys.forEach((k) => remember(db, k, category)));
   },
   'POST merchants/rename': ({ db, b }) => {
-    run(db, 'INSERT INTO merchants (key, name) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET name = excluded.name', str(b.key, 'Merchant'), str(b.name, 'Name', 80));
+    const key = str(b.key, 'Merchant'), name = str(b.name, 'Name', 80);
+    tx(db, () => {
+      run(db, 'INSERT INTO merchants (key, name) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET name = excluded.name', key, name);
+      shareNames(db);
+    });
   },
   'GET needs': ({ db }) => {
     const rows = all<{ key: string; name: string; count: number; spent: number; received: number; last: string; sample: string; hint: string | null }>(db,

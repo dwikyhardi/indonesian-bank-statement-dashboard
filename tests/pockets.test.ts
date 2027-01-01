@@ -71,6 +71,15 @@ test('an import gives a branch or a cut-off name the name of its shop', () => {
   assert.equal(s['SAJIAN REKAAN MAKMUR'], 'Sajian Rekaan Makmur', 'people keep their own');
 });
 
+test('a shortened name goes to the other branches at once, but not over a name the user gave', async () => {
+  const db = database('real'), a = addAccount(db, 'Cabang');
+  put(db, a, statement([['2026-07-01', 'QRIS SAJIAN REKAAN MELATI', -10], ['2026-07-02', 'QRIS SAJIAN REKAAN MAWAR', -10], ['2026-07-03', 'QRIS SAJIAN REKAAN KENANGA', -10]]));
+  const rename = (key: string, name: string) => call('/api/real/merchants/rename', { body: { key, name } });
+  assert.equal((await rename('SAJIAN REKAAN KENANGA', 'Kantin Kantor')).status, 200);
+  assert.equal((await rename('SAJIAN REKAAN MELATI', 'Sajian Rekaan')).status, 200);
+  assert.deepEqual(all<{ m: string }>(db, 'SELECT merchant m FROM ledger WHERE account_id = ? ORDER BY date', a).map((r) => r.m), ['Sajian Rekaan', 'Sajian Rekaan', 'Kantin Kantor']);
+});
+
 test('a cut-off name that fits two shops, or ends in a whole word, stays as it is', () => {
   const db = memory(), a = addAccount(db, 'A');
   put(db, a, statement([['2026-05-01', 'QRIS DAPUR RASA MEL', -10], ['2026-05-01', 'QRIS DAPUR RASA MELATI', -10], ['2026-05-01', 'QRIS DAPUR RASA MELON', -10],
