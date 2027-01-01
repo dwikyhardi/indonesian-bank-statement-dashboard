@@ -167,6 +167,8 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   it is measured between two known balances and over the real time between them, never between month ends.
 - **The demo is what a new user sees first**, so its statements add up and nearly everything has a category. Two
   names and two possible transfers are left to try.
+- **"Minimum only" pays the minimum of each month, which shrinks with the balance.** A fixed minimum made it look
+  cheaper and faster than it is. The other two plans keep paying today's minimums, so they save something without extra money too.
 - **Interest rates and minimum payments are typed by the user.** The importers do not read them, and
   the debt plans are not shown until they are there.
 - **A payment linked to a loan is not a transfer, and does not lower the loan.** It stays a debt payment in every

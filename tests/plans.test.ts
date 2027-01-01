@@ -33,6 +33,18 @@ test('avalanche never costs more than snowball, and both beat minimum payments',
   assert.equal(s!.payoff.find((x) => x.id === 2)!.month! < a!.months!, true);
 });
 
+test('minimum only follows the balance down, and the other plans keep paying what is due today', () => {
+  const card = { ...debt(1, 1_000_000, 100, 50_000), minBp: 1000 };
+  const [least, level] = comparePlans([card], 0);
+  // 10% of 1.000.000, then of 910.000: +10.000 −100.000, +9.100 −91.000
+  assert.deepEqual(least!.series.slice(0, 3), [100_000_000, 91_000_000, 82_810_000]);
+  assert.deepEqual(level!.series.slice(0, 3), [100_000_000, 91_000_000, 81_910_000]);
+  assert.ok(least!.months! > level!.months! && level!.saved! > 0);
+  assert.equal(least!.paid, 100_000_000 + least!.interest);
+  // Without a smallest amount a percentage never gets to zero.
+  assert.equal(simulate([{ ...card, minAmount: 0 }], 0, 'minimum').months, null);
+});
+
 test('interest saved is counted against the minimum, and unknown when that never ends', () => {
   const plans = comparePlans([debt(1, 5_000_000, 175, 250_000)], 500_000_00);
   const [least, best] = plans;

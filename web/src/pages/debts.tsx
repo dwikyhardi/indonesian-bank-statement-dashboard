@@ -15,7 +15,7 @@ type Strategy = DebtPlan['strategy'];
 const PLANS: Record<Strategy, { name: string; about: string; color: string }> = {
   avalanche: { name: 'Highest rate first', about: 'Extra money goes to the debt that costs most. Least interest.', color: 'var(--hero-in)' },
   snowball: { name: 'Smallest debt first', about: 'Extra money clears the smallest balance first. Quicker first result.', color: 'var(--hero-ink)' },
-  minimum: { name: 'Minimum only', about: 'No extra money. A paid-off debt’s payment is not moved on.', color: 'var(--hero-out)' },
+  minimum: { name: 'Minimum only', about: 'Only what the bank asks each month. On a card, that shrinks with the balance.', color: 'var(--hero-out)' },
 };
 /** Basis points as people write a rate: 175 → "1,75". */
 const percent = (bp: number) => `${Math.floor(bp / 100)}${bp % 100 ? `,${String(bp % 100).padStart(2, '0').replace(/0$/, '')}` : ''}`;
@@ -32,6 +32,7 @@ export default function Debts() {
   if (!state.accounts.length) return <Welcome />;
   if (!data) return error ? <Notice tone="bad">{error}</Notice> : <Spinner />;
   const ready = data.debts.filter((d) => d.balance > 0 && d.ready);
+  const bare = ready.filter((d) => d.minBp > 0 && !d.minAmount);
   const plan = (s: Strategy) => data.plans.find((p) => p.strategy === s);
   const plans = [plan('avalanche'), plan('snowball'), plan('minimum')].filter((p) => p !== undefined);
   const none = 'No credit card or loan accounts yet. Import a card statement, or add a loan with its balance under Net worth.';
@@ -51,8 +52,8 @@ export default function Debts() {
             <li>The rate you entered stays the same. Interest is added once a month on what is left.</li>
             <li>Payments you link to a loan do not lower its balance by themselves, because part of each is interest. Enter the new balance from your lender now and then.</li>
             <li>Nothing new is bought on the cards, and no late or annual fees are charged.</li>
-            <li>The minimum stays at today’s amount. Real card minimums shrink as the balance falls, which makes “minimum only” slower than shown.</li>
-            <li>With “highest rate first” and “smallest debt first”, the payment of a cleared debt moves on to the next one.</li>
+            <li>With “minimum only”, you pay the minimum of each month. A percentage of the balance shrinks as the balance falls.</li>
+            <li>With “highest rate first” and “smallest debt first”, you keep paying today’s minimums plus the extra payment. The payment of a cleared debt moves on to the next one.</li>
             <li>This is an estimate to compare options, not financial advice. Your bank’s own figures decide.</li>
           </ul>
         </>
@@ -80,7 +81,7 @@ export default function Debts() {
               </div>
               {bad && <Notice tone="bad">Type an amount like 500.000.</Notice>}
             </Answer>
-            {plans.some((p) => p.months === null) && <Notice tone="bad">“Never” means these payments do not clear the debt: the interest added each month is as large as the payment, or it would take more than 50 years. Raise the extra payment to see an end date.</Notice>}
+            {plans.some((p) => p.months === null) && <Notice tone="bad">“Never” means these payments do not clear the debt: the interest added each month is as large as the payment, or it would take more than 50 years. {bare.length > 0 ? `A percentage alone never gets to zero, so enter the smallest payment, “But at least”, of ${bare.map((d) => d.name).join(', ')}.` : 'Raise the extra payment to see an end date.'}</Notice>}
             <Compare plans={plans} chosen={chosen} onChoose={setChosen} several={ready.length > 1} />
             {ready.length > 1 && <Ends plans={plans} chosen={chosen} debts={ready} extra={bad ? 0 : extra} />}
           </>
@@ -103,7 +104,9 @@ function Answer({ plans, chosen, busy, children }: { plans: DebtsReply['plans'];
   const base = plans.find((p) => p.strategy === 'minimum')!;
   const same = isSame(plans);
   const lines = [chosen, ...plans.filter((p) => p !== chosen)].filter((p, _, all) => !(same && p.strategy === (all[0]!.strategy === 'snowball' ? 'avalanche' : 'snowball')));
-  const labels = Array.from({ length: Math.max(...plans.map((p) => p.series.length)) }, (_, i) => (i ? when(i) : 'Now'));
+  // A plan that never ends can run for 50 years, which would leave no room for the others.
+  const ending = plans.filter((p) => p.months !== null);
+  const labels = Array.from({ length: Math.max(...(ending.length ? ending : plans).map((p) => p.series.length)) }, (_, i) => (i ? when(i) : 'Now'));
   return (
     <section className="hero pl-hero" aria-label="Debt-free date" aria-busy={busy}>
       <div className="pl-answer">
@@ -212,7 +215,7 @@ function Terms({ debt: d, focus, close }: { debt: Debt; focus: boolean; close: (
         <Field label="Minimum of balance"><Input after="%" inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} placeholder="5" /></Field>
         <Field label="But at least"><MoneyInput value={floor} onChange={(e) => setFloor(e.target.value)} placeholder="50.000" /></Field>
       </div>
-      <p>Both are on your statement or contract. For a loan with a fixed instalment, fill in only the amount. Enter 0 as the rate for an interest-free instalment. For a Syariah card, enter its monthly fee as a percentage of what you owe.</p>
+      <p>Both are on your statement or contract. Without a smallest amount, paying only a percentage never clears the debt. For a loan with a fixed instalment, fill in only the amount. Enter 0 as the rate for an interest-free instalment. For a Syariah card, enter its monthly fee as a percentage of what you owe.</p>
       {error && <Notice tone="bad">{error}</Notice>}
       <div className="row end"><Button onClick={close}>Cancel</Button><Button kind="primary" type="submit">Save</Button></div>
     </form>
