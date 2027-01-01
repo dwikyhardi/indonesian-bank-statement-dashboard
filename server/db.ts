@@ -174,28 +174,29 @@ export function openDb(file: string): Db {
     db.close();
     throw new NewerVersion();
   }
-  if (version < VERSION) try {
+  try {
+    const rules = version === 0 || getSetting(db, 'rules') !== String(RULES_VERSION);
     // A copy from before the update, in case the new version gets something wrong. Delete everything removes it.
-    if (version > 0 && file !== ':memory:') {
+    if (version > 0 && (version < VERSION || rules) && file !== ':memory:') {
       const copy = beforeUpdate(file);
       fs.rmSync(copy, { force: true });
       db.prepare('VACUUM INTO ?').run(copy);
       fs.chmodSync(copy, 0o600);
     }
-    // All steps or none: a failure leaves the database as it was, at its old version.
+    // All steps and new rules, or none: a failure leaves the database as it was, so the next start copies the same data again.
     tx(db, () => {
       for (let v = version; v < VERSION; v++) db.exec(STEPS[v]!);
-      db.exec(`PRAGMA user_version = ${VERSION}`);
+      if (version < VERSION) db.exec(`PRAGMA user_version = ${VERSION}`);
       if (version === 0) db.exec(`PRAGMA application_id = ${APP_ID}`);
+      // Built-in categories a newer version brings are added; names the user changed stay.
+      const add = db.prepare('INSERT OR IGNORE INTO categories (id, name, kind, position) VALUES (?, ?, ?, ?)');
+      CATEGORIES.forEach((c, i) => add.run(c.id, c.name, c.kind, i));
+      if (rules) reidentify(db);
     });
   } catch (e) {
     db.close(); // the next request tries again on a fresh connection
     throw e;
   }
-  // Built-in categories a newer version brings are added; names the user changed stay.
-  const add = db.prepare('INSERT OR IGNORE INTO categories (id, name, kind, position) VALUES (?, ?, ?, ?)');
-  CATEGORIES.forEach((c, i) => add.run(c.id, c.name, c.kind, i));
-  if (getSetting(db, 'rules') !== String(RULES_VERSION)) reidentify(db);
   return db;
 }
 
@@ -212,30 +213,28 @@ export const categories = (db: Db): StoredCategory[] => all<{ id: string; name: 
   .map((c) => ({ ...c, own: !!c.own, hidden: !!c.hidden }));
 export const categoryMap = (db: Db) => new Map(categories(db).map((c) => [c.id, c]));
 
-/** Applies changed rules to stored transactions. Corrections follow a merchant to its new key. */
+/** Applies changed rules to stored transactions. Corrections follow a merchant to its new key. Call inside a transaction. */
 function reidentify(db: Db) {
-  tx(db, () => {
-    const set = db.prepare('UPDATE transactions SET merchant_key = ?, merchant = ?, auto_category = ?, hint = ?, instalment_no = ?, instalment_of = ? WHERE id = ?');
-    const moved = new Map<string, { from: string; to: string; n: number }>();
-    for (const r of all<{ id: number; date: string; description: string; amount: number; merchant_key: string; type: string }>(db, 'SELECT t.id, t.date, t.description, t.amount, t.merchant_key, a.type FROM transactions t JOIN accounts a ON a.id = t.account_id')) {
-      const i = identify(r.description, r.amount, r.type === 'credit', r.date);
-      if (i.key !== r.merchant_key) {
-        const k = `${r.merchant_key}\n${i.key}`;
-        moved.set(k, { from: r.merchant_key, to: i.key, n: (moved.get(k)?.n ?? 0) + 1 });
-      }
-      set.run(i.key, i.name, i.category, i.hint, i.instalment?.no ?? null, i.instalment?.of ?? null, r.id);
+  const set = db.prepare('UPDATE transactions SET merchant_key = ?, merchant = ?, auto_category = ?, hint = ?, instalment_no = ?, instalment_of = ? WHERE id = ?');
+  const moved = new Map<string, { from: string; to: string; n: number }>();
+  for (const r of all<{ id: number; date: string; description: string; amount: number; merchant_key: string; type: string }>(db, 'SELECT t.id, t.date, t.description, t.amount, t.merchant_key, a.type FROM transactions t JOIN accounts a ON a.id = t.account_id')) {
+    const i = identify(r.description, r.amount, r.type === 'credit', r.date);
+    if (i.key !== r.merchant_key) {
+      const k = `${r.merchant_key}\n${i.key}`;
+      moved.set(k, { from: r.merchant_key, to: i.key, n: (moved.get(k)?.n ?? 0) + 1 });
     }
-    // When several names become one, the one used most gives its correction; one already there stays.
-    for (const { from, to } of [...moved.values()].sort((a, b) => b.n - a.n)) {
-      run(db, `INSERT INTO merchants (key, name, category_id, loan_id) SELECT ?, name, category_id, loan_id FROM merchants WHERE key = ?
-               ON CONFLICT (key) DO UPDATE SET name = COALESCE(merchants.name, excluded.name), category_id = COALESCE(merchants.category_id, excluded.category_id),
-                 loan_id = IIF(merchants.category_id IS NULL, excluded.loan_id, merchants.loan_id)`, to, from);
-      run(db, 'INSERT OR IGNORE INTO recurring_marks SELECT ?, direction, verdict FROM recurring_marks WHERE merchant_key = ?', to, from);
-    }
-    setSetting(db, 'rules', String(RULES_VERSION));
-    shareNames(db);
-    matchTransfers(db);
-  });
+    set.run(i.key, i.name, i.category, i.hint, i.instalment?.no ?? null, i.instalment?.of ?? null, r.id);
+  }
+  // When several names become one, the one used most gives its correction; one already there stays.
+  for (const { from, to } of [...moved.values()].sort((a, b) => b.n - a.n)) {
+    run(db, `INSERT INTO merchants (key, name, category_id, loan_id) SELECT ?, name, category_id, loan_id FROM merchants WHERE key = ?
+             ON CONFLICT (key) DO UPDATE SET name = COALESCE(merchants.name, excluded.name), category_id = COALESCE(merchants.category_id, excluded.category_id),
+               loan_id = IIF(merchants.category_id IS NULL, excluded.loan_id, merchants.loan_id)`, to, from);
+    run(db, 'INSERT OR IGNORE INTO recurring_marks SELECT ?, direction, verdict FROM recurring_marks WHERE merchant_key = ?', to, from);
+  }
+  setSetting(db, 'rules', String(RULES_VERSION));
+  shareNames(db);
+  matchTransfers(db);
 }
 
 /** The first and last day a statement `i` covers. Some print no first day, and some name the end of a month that was still running when they were saved. */

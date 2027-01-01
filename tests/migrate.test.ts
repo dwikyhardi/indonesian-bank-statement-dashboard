@@ -4,8 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { all, beforeUpdate, openDb, run, STEPS, VERSION } from '../server/db.ts';
+import { all, beforeUpdate, getSetting, openDb, run, setSetting, STEPS, VERSION } from '../server/db.ts';
 import { seedDemo } from '../server/demo.ts';
+import { RULES_VERSION } from '../server/logic/merchants.ts';
 
 const TABLES = ['settings', 'categories', 'accounts', 'imports', 'merchants', 'transactions', 'import_rows', 'transfers', 'balances', 'budgets', 'recurring_marks', 'planned', 'debt_terms', 'mappings'];
 const V1 = {
@@ -125,6 +126,37 @@ test('an update that fails half way leaves the old database as it was', () => {
   assert.equal((fixed.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, VERSION);
   assert.deepEqual(snapshot(fixed), kept);
   fixed.close();
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('new rules get a copy from before them, and a failure changes nothing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'money-migrate-'));
+  const file = path.join(dir, 'real.db');
+  const db = openDb(file);
+  seedDemo(db, '2026-12-21');
+  db.close();
+  openDb(file).close();
+  assert.equal(fs.existsSync(beforeUpdate(file)), false, 'nothing to update, so no copy');
+  const old = new DatabaseSync(file);
+  run(old, "UPDATE transactions SET merchant = 'Nama Lama' WHERE id = 3");
+  setSetting(old, 'rules', 'old');
+  old.exec("CREATE TRIGGER stop BEFORE UPDATE ON transactions WHEN old.id = 5 BEGIN SELECT RAISE(ABORT, 'contoh'); END");
+  const before = snapshot(old);
+  old.close();
+  assert.throws(() => openDb(file), /contoh/);
+  const failed = new DatabaseSync(file);
+  assert.deepEqual(snapshot(failed), before);
+  failed.exec('DROP TRIGGER stop');
+  failed.close();
+
+  const now = openDb(file), copy = new DatabaseSync(beforeUpdate(file));
+  const name = (d: DatabaseSync) => all<{ merchant: string }>(d, 'SELECT merchant FROM transactions WHERE id = 3')[0]!.merchant;
+  assert.deepEqual([getSetting(now, 'rules'), getSetting(copy, 'rules')], [String(RULES_VERSION), 'old']);
+  assert.notEqual(name(now), 'Nama Lama');
+  assert.deepEqual(snapshot(copy), before);
+  assert.equal(fs.statSync(beforeUpdate(file)).mode & 0o777, 0o600);
+  now.close();
+  copy.close();
   fs.rmSync(dir, { recursive: true });
 });
 

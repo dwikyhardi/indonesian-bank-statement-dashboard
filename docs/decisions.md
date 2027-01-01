@@ -33,7 +33,8 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
   steal. Nobody can set the first password through a proxy, only on the computer itself.
 - **The database is updated in steps, all in one transaction, after a copy.** Each step brings it one
   version further, and a new database runs them all, so it ends up exactly like an updated one. Before an
-  update the file is copied to `real-before-update.db`; a failure leaves the old version as it was.
+  update the file is copied to `real-before-update.db`; a failure leaves the old version as it was. New rules for
+  merchants rewrite stored transactions, so they are part of the same update and get the same copy.
 - **Backups are encrypted with AES-256-GCM, with a key from scrypt (N = 2^17, r = 8).** The password is never
   kept, so a lost password means a lost backup. A restore reads and checks the whole file first: password,
   app, version, soundness, and a schema identical to the app's own, so a file cannot bring triggers or views.
