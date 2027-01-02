@@ -283,4 +283,30 @@ export const FORMATS: Format[] = [
       };
     },
   },
+  {
+    id: 'jenius-card-pdf',
+    label: 'Jenius credit card, PDF',
+    institution: 'Jenius',
+    accountType: 'credit',
+    mapping: {
+      kind: 'pdf',
+      pdf: { edges: [0, 142, 245, 500, 595], merge: true, maxGap: 8, lead: 8 },
+      columns: { date: 0, description: [2], amount: 3 },
+      dateOrder: 'DMY',
+      decimal: '.',
+      unsigned: 'out',
+    },
+    detect: (t) => /jenius/i.test(t) && /BILLING STATEMENT/.test(t) && /TANGGAL TRANSAKSI\s+TANGGAL PEMBUKUAN\s+DESKRIPSI\s+JUMLAH/.test(t),
+    summary({ lines }) {
+      // The card number, the total and the print date share one line, below their labels.
+      const m = find(lines, /^(\d{4} \d{2}\*\* \*{4} \d{4})\b.*?(\d{1,2} [A-Za-z]{3,9} \d{4})$/);
+      return {
+        periodStart: null,
+        periodEnd: parseDate(m?.[2] ?? '', 'DMY')?.date ?? null,
+        opening: neg(amountAt(lines, /Tagihan Sebelumnya/, '.', true)),
+        closing: neg(amountAt(lines, /Total Tagihan/, '.', true)),
+        last4: lastFour(m?.[1]),
+      };
+    },
+  },
 ];

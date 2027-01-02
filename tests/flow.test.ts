@@ -319,6 +319,8 @@ test('a fee in a transfer note is not a bank fee', () => {
   assert.equal(identify('TRANSFER DARI PT REKAAN FEE DESAIN', 5).category, null);
   assert.equal(identify('TRANSFER KE JOKO REKAAN FEE DESAIN', -5).category, null);
   for (const d of ['BIAYA ADM', 'ADMIN FEE', 'TRANSFER FEE', 'ANNUAL FEE', 'FEE BI-FAST', 'E-STATEMENT FEE', "REKAAN FEE MEI'2026"]) assert.equal(identify(d, -5).category, 'bank_fees', d);
+  // A card gives a waived fee back as a fee. Turning a purchase into instalments undoes it; that is no payment.
+  assert.deepEqual([identify('WAIVER OF ACCOUNT FEE', 5, true).category, identify('NEW RETAIL PAYMENT PLAN', 5, true).hint, identify('PAYMENT - THANK YOU', 5, true).hint], ['bank_fees', 'refund', 'card-payment']);
 });
 
 test('the month a payment is for is not an instalment number', () => {

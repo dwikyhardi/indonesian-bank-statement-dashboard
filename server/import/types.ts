@@ -31,6 +31,8 @@ export interface Mapping {
     merge: boolean;
     /** Largest vertical gap in points a continuation line may have. */
     maxGap: number;
+    /** For text centred on its row: how far above the dated line its first line may be. */
+    lead?: number;
   };
   columns: {
     date: number;

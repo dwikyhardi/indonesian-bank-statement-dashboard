@@ -2,7 +2,7 @@ import { fork, type Serializable } from 'node:child_process';
 import { once } from 'node:events';
 import { markOf } from '../../shared/money.ts';
 import { fromTsv, MAX_SCANS, ocrPage, track } from './ocr.ts';
-import { ImportError, type Line, type PdfItem, type PdfText, type Row } from './types.ts';
+import { ImportError, type Line, type Mapping, type PdfItem, type PdfText, type Row } from './types.ts';
 
 const TIMEOUT_MS = 60_000;
 const MESSAGES: Record<string, string> = {
@@ -129,11 +129,11 @@ const FURNITURE = /bersambung ke|halaman berikut|continued (on|to|overleaf)|^(ha
  */
 export function toRecords(
   lines: Line[],
-  layout: { edges: number[]; merge: boolean; maxGap: number },
+  layout: NonNullable<Mapping['pdf']>,
   columns: { date: number; amounts: number[]; numeric: number[] },
   isDate: (cell: string) => boolean,
 ): { rows: Row[]; loose: Line[] } {
-  const { edges, merge, maxGap } = layout;
+  const { edges, merge, maxGap, lead = 0 } = layout;
   const count = edges.length - 1;
   const split = (l: Line): PdfItem[][] => {
     const cells: PdfItem[][] = Array.from({ length: count }, () => []);
@@ -147,6 +147,7 @@ export function toRecords(
   const rows: Row[] = [];
   const loose: Line[] = [];
   let open: { row: Row; p: number; y: number; filled: boolean } | null = null;
+  let above: { line: Line; cells: string[] } | null = null;
   for (const l of lines) {
     const parts = split(l);
     const cells = parts.map(joinItems);
@@ -155,7 +156,13 @@ export function toRecords(
     // Words under a number column are a heading or a note, never part of a transaction.
     const words = columns.numeric.some((c) => cells[c] && !/\d/.test(cells[c]!) && !markOf(cells[c]!));
     const hasAmount = columns.amounts.some((c) => /\d/.test(cells[c] ?? ''));
+    const first = above;
+    above = null;
     if (isDate(cells[columns.date] ?? '')) {
+      if (first && first.line.p === l.p && l.y - first.line.y <= lead) {
+        loose.pop();
+        first.cells.forEach((c, i) => (cells[i] = `${c} ${cells[i]}`.trim()));
+      }
       const row: Row = { cells, src: `page ${l.p}`, ...(unsure ? { unsure } : {}) };
       rows.push(row);
       open = { row, p: l.p, y: l.y, filled: hasAmount };
@@ -172,6 +179,7 @@ export function toRecords(
       // A page break can split a transaction, so only a same-page stray closes it.
       if (open && l.p === open.p) open = null;
       loose.push(l);
+      if (!hasAmount) above = { line: l, cells };
     }
   }
   return { rows, loose };

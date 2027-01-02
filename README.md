@@ -1,7 +1,7 @@
 # Money dashboard: personal finance from Indonesian bank statements
 
 A private personal finance dashboard and expense tracker for your own bank statements. It runs on your
-own computer, reads PDF and CSV statements from BCA, blu by BCA Digital, CIMB Niaga, BRI and, once you
+own computer, reads PDF and CSV statements from BCA, blu by BCA Digital, CIMB Niaga, BRI, Jenius and, once you
 name the columns, other banks. It shows where the money went: a flow chart from income to merchants, spending and
 budgets, what changed this month, subscriptions, debts, a forecast, savings goals and net worth. Search
 works from anywhere with ⌘K, and one button hides every amount while somebody looks on.
@@ -74,8 +74,8 @@ You can import the same or an overlapping statement again: transactions that are
 not added twice. An import can be taken back later.
 
 These layouts are recognised on their own: BCA account (PDF), BCA credit card (PDF), blu by BCA Digital
-(PDF and CSV), CIMB Niaga account (PDF), CIMB Niaga credit card (PDF) and BRI credit card (PDF). For any
-other bank, say which column is which; the app can remember that layout for next time.
+(PDF and CSV), CIMB Niaga account (PDF), CIMB Niaga credit card (PDF), BRI credit card (PDF) and Jenius
+credit card (PDF). For any other bank, say which column is which; the app can remember that layout for next time.
 
 ### Scanned statements
 

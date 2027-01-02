@@ -85,6 +85,9 @@ What was chosen, and why. Newest choices replace older lines; there is no histor
 - **A transfer whose other side is not imported has its own place in the chart.** Wallet top-ups and
   card payments go to "E-wallets not imported" and "Cards not imported". They are not spending, and
   what was bought with them is unknown. When that statement is imported later, the two sides join.
+- **Turning a card purchase into instalments undoes the purchase; it is no card payment.** Read as a payment, the
+  purchase would count in full and its instalments again. The bank does not say which purchase it was, so the
+  credit stays under "Refunds" until the user gives it the category of that purchase.
 - **Refunds reduce spending at the same merchant, category and account in the same period.** What is
   left over appears as "Refunds" on the income side, so no bar is ever negative. This needs refund
   wording, or a card, when the merchant has no category yet. Other money in and money out without a

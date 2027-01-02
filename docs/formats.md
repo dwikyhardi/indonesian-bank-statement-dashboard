@@ -17,6 +17,7 @@ A statement only counts as checked when opening balance + all rows = closing bal
 | CIMB Niaga account, PDF | `99 Mmm 9999`, time below | `9,999,999.99` | the Debit column |
 | CIMB Niaga credit card, PDF | `99/99` twice, no year | `9,999,999.99` | no mark; `CR` means a payment or refund |
 | BRI credit card, PDF | `99-99-9999` twice | `9.999.999` | no mark; `CR` right after the amount means a payment or refund |
+| Jenius credit card, PDF | `99 Mmm 9999` twice | `9,999,999.99` | no mark; `CR` after the amount means a payment or refund |
 
 ### blu by BCA Digital
 
@@ -66,6 +67,15 @@ A statement only counts as checked when opening balance + all rows = closing bal
   names it as unread.
 - `Tagihan Bulan Lalu` is the opening and `Tagihan Bulan Ini` the closing balance, both money you owe.
 
+### Jenius credit card
+
+- The first date is the transaction, the second the posting. The app uses the first.
+- `Tagihan Sebelumnya` is the opening and `Total Tagihan` the closing balance, both money you owe. `(9.99) CR`
+  means the bank owes you.
+- A purchase in foreign currency has two lines of text, centred on its row: the first stands a little above
+  the line with the date and the amount.
+- `NEW RETAIL PAYMENT PLAN ... CR` takes back a purchase that became instalments. It is a refund, not a payment.
+
 ## Opening and closing balance
 
 - In a layout that is not built in, the app looks for the usual names, such as `Saldo Awal` and
@@ -90,8 +100,8 @@ no picture is written to disk.
 - Each page is drawn at 300 dpi, its paper evened out to white, and read twice: once as loose text and
   once as one column. The more confident reading wins. If the two disagree on a digit, the row is marked.
 - Tilt up to about 2.5 degrees and a shifted or slightly scaled page are corrected. Built-in layouts use
-  the table's heading words for that. The BRI card has no heading words to go by, and the BCA card has too
-  few on one line, so a shifted scan of either can fail and must then be corrected by hand.
+  the table's heading words for that. The BRI and Jenius cards have no heading words set, and the BCA card has too
+  few on one line, so a shifted scan of these can fail and must then be corrected by hand.
 - A scan can be saved only when both balances are known, the rows add up exactly and every printed running
   balance agrees. The server enforces this, not only the page.
 

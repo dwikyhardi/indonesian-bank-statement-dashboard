@@ -126,6 +126,29 @@ test('BRI card layout: whole rupiah with dots, CR stuck to the number', () => {
   assert.equal(s.reconciliation.status, 'ok');
 });
 
+test('Jenius card layout: text centred on its row, CR after the amount, and a balance the bank owes', () => {
+  const day = (d: string): [number, number, string][] => [[40, 34, d], [145, 34, d]];
+  const s = read([...page(1, [
+    [42, [449, 110, 'BILLING STATEMENT JANUARI 2026']], [126, [44, 77, 'Nomor Kartu Utama (d-Card)'], [317, 35, 'Total Tagihan'], [497, 61, 'Tanggal Cetak Tagihan']],
+    [132, [44, 52, '0000 00** **** 0007'], [317, 46, 'Rp. 320,500.25'], [507, 51, '20 Januari 2026']], [160.5, [317, 60, 'Pembayaran Minimum'], [501, 57, 'Tanggal Jatuh Tempo']],
+    [166.5, [317, 46, 'Rp. 50,000.00'], [515, 43, '09 Februari 2026']], [264.8, [42, 56, 'Tagihan Sebelumnya'], [238, 35, '+ 0.75 CR']], [344.3, [42, 35, 'Total Tagihan'], [227, 46, 'Rp. 320,500.25']],
+    [792, [512, 46, 'www.jenius.com']],
+  ]), ...page(2, [
+    [89.3, [40, 65, 'TANGGAL TRANSAKSI'], [145, 69, 'TANGGAL PEMBUKUAN'], [250, 33, 'DESKRIPSI'], [523, 25, 'JUMLAH']], [117.8, [250, 56, 'Tagihan Sebelumnya'], [512, 46, '0.75 CR']],
+    [149.3, ...day('24 Des 2025'), [250, 67, 'TOKO CONTOH'], [512, 35, '1,500,000.00']], [177.8, [250, 51, 'd-Card ORANG C']], [184.5, [250, 47, '000000******0007']],
+    [212.3, ...day('27 Des 2025'), [250, 112, 'NEW RETAIL PAYMENT PLAN'], [512, 46, '1,500,000.00 CR']],
+    [240.8, [250, 173, 'LANGGANAN CONTOH +10000000000 USCA (USD 20.00)']], [243.8, ...day('03 Jan 2026'), [517, 30, '320,001.00']], [247.5, [250, 67, '(USD 1 = IDR 16,000.05)']],
+    [275.3, ...day('20 Jan 2026'), [250, 80, 'KEDAI CONTOH'], [521, 27, '500.00']], [297.8, [40, 13, 'Total'], [501, 46, 'Rp. 320,500.25']],
+  ])]);
+  assert.equal(s.format, 'jenius-card-pdf');
+  assert.deepEqual(s.rows.map((r) => [r.date, r.amount]), [['2025-12-24', -150000000], ['2025-12-27', 150000000], ['2026-01-03', -32000100], ['2026-01-20', -50000]]);
+  assert.equal(s.rows[2]!.description, 'LANGGANAN CONTOH +10000000000 USCA (USD 20.00) (USD 1 = IDR 16,000.05)');
+  assert.equal(s.rows[3]!.description, 'KEDAI CONTOH');
+  assert.deepEqual([s.reconciliation.status, s.reconciliation.opening, s.reconciliation.closing], ['ok', 75, -32050025]);
+  assert.deepEqual([s.periodEnd, s.last4], ['2026-01-20', '0007']);
+  assert.equal(s.skipped.some((x) => /LANGGANAN/.test(x.text)), false);
+});
+
 const BLU = (rows: string) => `\ufeffRekening / Account,:,xx - 000000000003,,\r\nNama / Name,:,Orang Contoh,,\r\nMata Uang / Currency,:,IDR (Rp),,\r\n,,,,\r\nTanggal / Date,Keterangan / Remarks,Nominal / Amount,Tipe / Type,Sisa Saldo / Remaining Balance\r\n${rows}Saldo Awal / Initial Balance,:,1000000.00,,\r\nTotal Pemasukan / Total Income,:,150000.00,,\r\nSaldo Akhir / Ending Balance,:,1137500.00,,\r\n""\r\n`;
 
 test('blu CSV, and the same month as PDF wording, do not double up', async () => {
